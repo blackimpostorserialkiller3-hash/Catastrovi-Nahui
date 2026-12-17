@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    {
+      "item": "catastrophes:reality_shard"
+    },
+    {
+      "item": "catastrophes:reality_shard"
+    },
+    {
+      "item": "catastrophes:reality_shard"
+    },
+    {
+      "item": "minecraft:ender_pearl"
+    },
+    {
+      "item": "minecraft:gold_ingot"
+    }
+  ],
+  "result": {
+    "item": "catastrophes:stability_charm"
+  }
+}
