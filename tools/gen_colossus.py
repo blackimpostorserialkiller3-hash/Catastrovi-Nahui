@@ -52,32 +52,55 @@ MAROON = (110, 10, 70, 255)
 PURPLE = (92, 40, 210, 255)
 LILAC = (190, 140, 255, 255)
 
-torso = faces(0, 0, 10, 12, 5)
-for name, rect in torso.items():
-    def tf(x, y, fw, fh, name=name):
-        c = noise(DARK if (x + y) % 5 else PLATE)
-        if name == "front":
-            cx = 4 + int(1.5 * math.sin(y * 0.9))
-            if x == cx or (y in (3, 8) and cx - 2 <= x <= cx + 2 and x % 2 == 0):
-                return HOT
-            if 3 <= x <= 6 and 4 <= y <= 7 and (x - 4.5) ** 2 + (y - 5.5) ** 2 < 5:
-                return HOT
-        return c
-    fill(bp, rect, tf)
-    def tg(x, y, fw, fh, name=name):
-        if name == "front":
-            cx = 4 + int(1.5 * math.sin(y * 0.9))
-            if x == cx or (y in (3, 8) and cx - 2 <= x <= cx + 2 and x % 2 == 0):
-                return PINK
-            if 3 <= x <= 6 and 4 <= y <= 7 and (x - 4.5) ** 2 + (y - 5.5) ** 2 < 5:
-                return HOT
-        return None
-    fill(gp, rect, tg)
+VEIN = (140, 80, 255, 255)
+VEIN_DIM = (70, 36, 150, 255)
 
-plate = faces(32, 0, 5, 3, 6)
+
+def body_tex(off, size, vein_every=4, front_core=False):
+    """Black humanoid body part: dark plates with purple energy veins (glow layer)."""
+    w, h, d = size
+    for name, rect in faces(off[0], off[1], w, h, d).items():
+        def bf(x, y, fw, fh, name=name):
+            c = noise(DARK if (x + y) % 5 else PLATE)
+            if name in ("front", "back", "left", "right") and x == fw // 2 and y % vein_every != 3:
+                return VEIN_DIM
+            if front_core and name == "front":
+                cx = fw // 2 - 1 + int(1.5 * math.sin(y * 0.9))
+                if x == cx or (y in (3, 9) and cx - 2 <= x <= cx + 2 and x % 2 == 0):
+                    return VEIN
+                if (x - (fw - 1) / 2.0) ** 2 + (y - 6.0) ** 2 < 4.5:
+                    return HOT
+            return c
+        fill(bp, rect, bf)
+        def bg(x, y, fw, fh, name=name):
+            if name in ("front", "back", "left", "right") and x == fw // 2 and y % vein_every != 3:
+                return VEIN
+            if front_core and name == "front":
+                cx = fw // 2 - 1 + int(1.5 * math.sin(y * 0.9))
+                if x == cx or (y in (3, 9) and cx - 2 <= x <= cx + 2 and x % 2 == 0):
+                    return PINK
+                if (x - (fw - 1) / 2.0) ** 2 + (y - 6.0) ** 2 < 4.5:
+                    return HOT
+            return None
+        fill(gp, rect, bg)
+
+
+body_tex((0, 0), (12, 14, 6), front_core=True)   # torso
+body_tex((64, 0), (5, 14, 5))                      # leg
+body_tex((88, 0), (4, 8, 4), vein_every=3)         # upper arm / forearm
+
+plate = faces(40, 0, 5, 3, 6)
 for name, rect in plate.items():
     fill(bp, rect, lambda x, y, fw, fh: noise(PLATE if (x + y) % 3 else DARK))
-    fill(gp, rect, lambda x, y, fw, fh: PINK if (x == 0 or y == 0) and (x + y) % 2 == 0 else None)
+    fill(gp, rect, lambda x, y, fw, fh: VEIN if (x == 0 or y == 0) and (x + y) % 2 == 0 else None)
+
+hand = faces(106, 0, 5, 4, 5)
+for name, rect in hand.items():
+    fill(bp, rect, lambda x, y, fw, fh: noise(PLATE if (x + y) % 3 else DARK))
+    fill(gp, rect, lambda x, y, fw, fh: VEIN_DIM if y == 0 else None)
+for name, rect in faces(106, 10, 1, 5, 1).items():
+    fill(bp, rect, lambda x, y, fw, fh: (240, 226, 255, 255))
+    fill(gp, rect, lambda x, y, fw, fh: (150, 100, 220, 255))
 
 head = faces(0, 20, 8, 8, 4)
 for name, rect in head.items():
