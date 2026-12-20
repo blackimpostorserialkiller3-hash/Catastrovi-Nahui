@@ -146,7 +146,9 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         for (int i = 0; i < SPIKES; i++) {
             spikes[i].zRot = i * Mth.TWO_PI / SPIKES + Mth.sin(ageInTicks * 0.15F + i * 1.3F) * 0.05F;
         }
-        jaw.xRot = entity.getJawAmount(partial) * Mth.lerp(t, 0.85F, 1.2F);
+        float open = entity.getJawAmount(partial);
+        jaw.y = 4.0F + open * 2.5F;
+        jaw.xRot = open * Mth.lerp(t, 0.5F, 0.7F);
 
         float armScale = Mth.lerp(t, 1.0F, 0.32F);
         for (int side = 0; side < 2; side++) {

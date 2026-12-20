@@ -86,25 +86,27 @@ for name, rect in head.items():
         if x == 0 or y == 0 or x == fw - 1 or y == fh - 1:
             c = (255, 190, 245, 255)
         if name == "front":
-            ex, ey = 4.6, 4.0
-            if ((x - ex) / 1.4) ** 2 + ((y - ey) / 2.3) ** 2 <= 1.0:
+            ex, ey = 3.5, 3.6
+            if ((x - ex) / 1.0) ** 2 + ((y - ey) / 1.6) ** 2 <= 1.0:
+                return (120, 10, 25, 255)
+            if ((x - ex) / 1.9) ** 2 + ((y - ey) / 2.9) ** 2 <= 1.0:
                 return (6, 0, 14, 255)
-            if y <= 1 and 2 <= x <= 6:
-                return RED
-            if ((x - ex) / 2.4) ** 2 + ((y - ey) / 3.2) ** 2 <= 1.0:
+            if ((x - ex) / 2.7) ** 2 + ((y - ey) / 3.7) ** 2 <= 1.0:
                 return (255, 150, 190, 255)
         return c
     fill(bp, rect, hf)
     def hg(x, y, fw, fh, name=name):
         if name == "front":
-            if y <= 1 and 2 <= x <= 6:
+            ex, ey = 3.5, 3.6
+            if ((x - ex) / 1.0) ** 2 + ((y - ey) / 1.6) ** 2 <= 1.0:
                 return RED
-            ex, ey = 4.6, 4.0
-            if 1.0 < ((x - ex) / 2.4) ** 2 + ((y - ey) / 3.2) ** 2 <= 1.8:
+            if ((x - ex) / 1.9) ** 2 + ((y - ey) / 2.9) ** 2 <= 1.0:
+                return None
+            if ((x - ex) / 2.7) ** 2 + ((y - ey) / 3.7) ** 2 <= 1.0:
                 return (255, 80, 150, 255)
         if x == 0 or y == 0 or x == fw - 1 or y == fh - 1:
             return PINK
-        return (255, 235, 255, 255)
+        return (140, 118, 150, 255)
     fill(gp, rect, hg)
 
 spike = faces(26, 20, 5, 12, 3)
@@ -121,7 +123,7 @@ for name, rect in spike.items():
             return PINK
         if x == 0 or x == fw - 1:
             return PINK
-        return (255, 235, 255, 255) if y % 3 == 0 else (255, 200, 250, 255)
+        return (150, 125, 160, 255) if y % 3 == 0 else (125, 100, 140, 255)
     fill(gp, rect, sg)
 
 jaw = faces(44, 20, 7, 3, 5)
