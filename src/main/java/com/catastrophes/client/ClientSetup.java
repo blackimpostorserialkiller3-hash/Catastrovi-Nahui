@@ -22,4 +22,9 @@ public class ClientSetup {
         event.registerEntityRenderer(ModEntities.COLOSSUS.get(), ColossusRenderer::new);
         event.registerEntityRenderer(ModEntities.VISITOR.get(), VisitorRenderer::new);
     }
+
+    @SubscribeEvent
+    public static void onRegisterLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
+        event.registerLayerDefinition(ColossusModel.LAYER, ColossusModel::createBodyLayer);
+    }
 }

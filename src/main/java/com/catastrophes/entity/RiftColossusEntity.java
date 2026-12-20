@@ -7,6 +7,9 @@ import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
@@ -20,7 +23,9 @@ import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -38,6 +43,7 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -51,6 +57,18 @@ public class RiftColossusEntity extends Monster {
     private int ticker;
     private int pulseLeft;
 
+    private static final EntityDataAccessor<Integer> FORM =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> SCREAM =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.BOOLEAN);
+
+    private int formCache;
+    private float formT;
+    private float formTO;
+    private float jaw;
+    private float jawO;
+    private int screamTicks;
+
     public RiftColossusEntity(EntityType<? extends RiftColossusEntity> type, Level level) {
         super(type, level);
         this.xpReward = 500;
@@ -60,6 +78,90 @@ public class RiftColossusEntity extends Monster {
             health.setBaseValue(Config.BOSS_HEALTH.get());
         }
         this.setHealth(this.getMaxHealth());
+    }
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(FORM, 0);
+        this.entityData.define(SCREAM, false);
+    }
+
+    public int getForm() {
+        return this.entityData.get(FORM);
+    }
+
+    public void setForm(int form) {
+        this.formCache = form;
+        this.entityData.set(FORM, form);
+        this.refreshDimensions();
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (FORM.equals(key)) {
+            this.formCache = this.entityData.get(FORM);
+            this.refreshDimensions();
+        }
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        return this.formCache == 1 ? EntityDimensions.scalable(16.0F, 18.0F) : EntityDimensions.scalable(4.2F, 11.5F);
+    }
+
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        return this.formCache == 1 ? this.getBoundingBox().inflate(24.0D) : this.getBoundingBox().inflate(6.0D);
+    }
+
+    public float getFormT(float partial) {
+        return Mth.lerp(partial, formTO, formT);
+    }
+
+    public float getJawAmount(float partial) {
+        return Mth.lerp(partial, jawO, jaw);
+    }
+
+    private void scream() {
+        this.screamTicks = 14;
+    }
+
+    private void tickVisuals() {
+        formTO = formT;
+        float goal = this.getForm() == 1 ? 1.0F : 0.0F;
+        if (formT < goal) {
+            formT = Math.min(goal, formT + 0.01F);
+        } else if (formT > goal) {
+            formT = Math.max(goal, formT - 0.01F);
+        }
+        jawO = jaw;
+        boolean screaming = this.level().isClientSide ? this.entityData.get(SCREAM) : screamTicks > 0;
+        float jawGoal = screaming ? 1.0F : 0.12F + 0.1F * Mth.sin(this.tickCount * 0.17F);
+        jaw += (jawGoal - jaw) * 0.35F;
+    }
+
+    private void hover(ServerLevel level, LivingEntity target) {
+        this.setNoGravity(true);
+        this.getNavigation().stop();
+        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(getX()), Mth.floor(getZ()));
+        double wantY = Math.max(ground, target != null ? target.getY() : ground) + 22.0D;
+        double vy = Mth.clamp((wantY - getY()) * 0.05D, -0.6D, 0.6D);
+        double vx = 0.0D;
+        double vz = 0.0D;
+        if (target != null) {
+            double dx = target.getX() - getX();
+            double dz = target.getZ() - getZ();
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist > 1.0E-3D) {
+                double push = Mth.clamp((dist - 26.0D) * 0.03D, -0.5D, 0.5D);
+                vx = dx / dist * push;
+                vz = dz / dist * push;
+            }
+        }
+        this.setDeltaMovement(this.getDeltaMovement().multiply(0.85D, 0.85D, 0.85D).add(vx * 0.15D, vy * 0.15D, vz * 0.15D));
+        this.fallDistance = 0.0F;
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -104,6 +206,7 @@ public class RiftColossusEntity extends Monster {
             this.fallDistance = 0.0F;
         }
         super.aiStep();
+        tickVisuals();
         if (this.level().isClientSide && this.tickCount % 2 == 0) {
             RandomSource r = this.random;
             for (int i = 0; i < 3; i++) {
@@ -120,6 +223,21 @@ public class RiftColossusEntity extends Monster {
         ticker++;
         bossEvent.setProgress(this.getHealth() / this.getMaxHealth());
         ServerLevel level = (ServerLevel) this.level();
+        if (screamTicks > 0) {
+            screamTicks--;
+        }
+        boolean screaming = screamTicks > 0;
+        if (this.entityData.get(SCREAM) != screaming) {
+            this.entityData.set(SCREAM, screaming);
+        }
+        if (!descending && this.getForm() == 0 && phase() == 3) {
+            setForm(1);
+            this.playSound(SoundEvents.ENDER_DRAGON_GROWL, 10.0F, 0.3F);
+            scream();
+        }
+        if (this.getForm() == 1 && !descending) {
+            hover(level, this.getTarget());
+        }
         if (descending && this.onGround()) {
             descending = false;
             landingSlam(level);
@@ -208,6 +326,7 @@ public class RiftColossusEntity extends Monster {
         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, getX(), getY() + 0.5D, getZ(), 2, radius * 0.2D, 0.2D, radius * 0.2D, 0.0D);
         level.sendParticles(ParticleTypes.CLOUD, getX(), getY() + 0.3D, getZ(), 80, radius * 0.4D, 0.2D, radius * 0.4D, 0.15D);
         level.playSound(null, getX(), getY(), getZ(), SoundEvents.GENERIC_EXPLODE, SoundSource.HOSTILE, 6.0F, 0.6F);
+        scream();
     }
 
     private void volley(ServerLevel level, LivingEntity target, int count) {
@@ -225,10 +344,12 @@ public class RiftColossusEntity extends Monster {
             level.addFreshEntity(skull);
         }
         level.playSound(null, getX(), getY(), getZ(), SoundEvents.WITHER_SHOOT, SoundSource.HOSTILE, 4.0F, 0.6F);
+        scream();
     }
 
     private void pulseTick(ServerLevel level) {
         pulseLeft--;
+        scream();
         Vec3 c = this.position().add(0.0D, getBbHeight() * 0.5D, 0.0D);
         for (ServerPlayer p : level.players()) {
             if (p.isSpectator() || p.distanceToSqr(this) > 2500.0D) {
@@ -347,6 +468,7 @@ public class RiftColossusEntity extends Monster {
         super.addAdditionalSaveData(tag);
         tag.putBoolean("FromRift", fromRift);
         tag.putBoolean("Descending", descending);
+        tag.putInt("Form", getForm());
         if (riftPos != null) {
             tag.putDouble("RiftX", riftPos.x);
             tag.putDouble("RiftY", riftPos.y);
@@ -359,6 +481,8 @@ public class RiftColossusEntity extends Monster {
         super.readAdditionalSaveData(tag);
         fromRift = tag.getBoolean("FromRift");
         descending = tag.getBoolean("Descending");
+        setForm(tag.getInt("Form"));
+        this.formT = this.formTO = getForm() == 1 ? 1.0F : 0.0F;
         if (tag.contains("RiftX")) {
             riftPos = new Vec3(tag.getDouble("RiftX"), tag.getDouble("RiftY"), tag.getDouble("RiftZ"));
         }
