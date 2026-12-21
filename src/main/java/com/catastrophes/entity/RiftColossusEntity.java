@@ -330,7 +330,7 @@ public class RiftColossusEntity extends Monster {
         }
         if (this.getForm() == 1 && !descending) {
             hover(level, this.getTarget());
-        } else if (this.getNoGravity() && this.getForm() == 0) {
+        } else if (this.isNoGravity() && this.getForm() == 0) {
             this.setNoGravity(false);
         }
         if (descending && this.onGround()) {
