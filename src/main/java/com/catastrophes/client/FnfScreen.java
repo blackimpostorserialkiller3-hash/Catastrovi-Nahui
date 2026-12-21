@@ -823,8 +823,8 @@ public class FnfScreen extends Screen {
 
     private void drawBackdrop(GuiGraphics g, double t) {
         int accent = phaseAccent();
-        int top = fnfPhase == 3 ? 0xFF120615 : (fnfPhase == 2 ? 0xFF06121D : 0xFF0A0717);
-        int bottom = fnfPhase == 3 ? 0xFF2B0924 : (fnfPhase == 2 ? 0xFF071D2A : 0xFF1B0F32);
+        int top = fnfPhase == 3 ? 0xFF08010C : (fnfPhase == 2 ? 0xFF020813 : 0xFF03030B);
+        int bottom = fnfPhase == 3 ? 0xFF1B061B : (fnfPhase == 2 ? 0xFF07101D : 0xFF0D0718);
         g.fillGradient(0, 0, this.width, this.height, top, bottom);
         float beat = 0.5F + 0.5F * (float) Math.sin(t * 0.012D);
         int glow = (int) ((fnfPhase == 3 ? 42 : 26) + beat * (fnfPhase == 3 ? 60 : 38));
@@ -907,26 +907,35 @@ public class FnfScreen extends Screen {
         int w = this.width;
         int h = this.height;
         float phaseHeat = fnfPhase == 3 ? 1.0F : (fnfPhase == 2 ? 0.55F : 0.0F);
-        int silhouette = fnfPhase == 3 ? 0xFF190B20 : 0xFF07121F;
-        int window = (int) (35 + 28 * (0.5D + 0.5D * Math.sin(t * 0.003D)));
-        for (int i = 0; i < 22; i++) {
-            int x = i * w / 22;
-            int bw = Math.max(16, w / 34);
-            int height = (int) (h * (0.12F + ((i * 37) % 13) * 0.017F));
-            int top = horizon - height;
-            g.fill(x, top, x + bw, horizon + 1, silhouette);
-            g.fill(x + 3, top + 5, x + bw - 3, top + 7, (window << 24) | (accent & 0x00FFFFFF));
-            for (int row = 0; row < 4; row++) {
-                int wy = top + 16 + row * 13;
-                if (wy < horizon - 5 && ((i + row) % 3 != 0)) {
-                    g.fill(x + 5, wy, x + bw - 5, wy + 3, 0x553A7C9B);
-                }
+        int silhouette = fnfPhase == 3 ? 0xFF100614 : 0xFF050610;
+        int crackGlow = (fnfPhase == 3 ? 0xAAFF426D : 0x886F4CB7);
+        for (int i = 0; i < 17; i++) {
+            float x = (i * 73 % 997) / 997.0F * w;
+            float height = h * (0.10F + ((i * 29) % 15) * 0.018F);
+            float width = Math.max(10.0F, w * (0.012F + (i % 3) * 0.004F));
+            float top = horizon - height;
+            g.fill((int) (x - width * 0.5F), (int) top, (int) (x + width * 0.5F), horizon + 2, silhouette);
+            BufferBuilder obelisk = begin();
+            Matrix4f matrix = g.pose().last().pose();
+            tri(obelisk, matrix, x - width * 0.5F, top + 12.0F,
+                    x + width * 0.5F, top + 12.0F, x, top - height * 0.22F, silhouette);
+            end(obelisk);
+            if (i % 2 == 0) {
+                float crackX = x + (float) Math.sin(t * 0.001D + i) * width * 0.18F;
+                g.fill((int) crackX, (int) top + 18, (int) crackX + 2, horizon - 10, crackGlow);
             }
         }
 
-        // Side towers frame the performers but stay outside the rhythm lanes.
+        // Broken monoliths hang in the same void realm used by the escape stage.
         drawArenaPylon(g, (int) (w * 0.045F), horizon, h, accent, t, false, phaseHeat);
         drawArenaPylon(g, (int) (w * 0.955F), horizon, h, accent, t, true, phaseHeat);
+        for (int i = 0; i < 12; i++) {
+            float x = (i * 113 % 997) / 997.0F * w;
+            float y = h * (0.18F + (i % 4) * 0.095F);
+            float width = 3.0F + (i % 3) * 2.0F;
+            g.fill((int) x, (int) y, (int) (x + width), (int) (y + h * 0.10F),
+                    i % 2 == 0 ? 0x665A2B87 : 0x66401D69);
+        }
 
         // Two diagonal spotlights converge on the portal at the centre of the stage.
         BufferBuilder beams = begin();

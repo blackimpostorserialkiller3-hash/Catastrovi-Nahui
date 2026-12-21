@@ -43,6 +43,54 @@ public final class Arena {
         }
     }
 
+    public void buildOpeningPlatform(BuildQueue q) {
+        int cx = ground.getX();
+        int cz = ground.getZ();
+        int y = ground.getY();
+        BlockState floor = Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
+        BlockState dark = Blocks.DEEPSLATE_TILES.defaultBlockState();
+        BlockState edge = Blocks.CRYING_OBSIDIAN.defaultBlockState();
+        BlockState core = Blocks.POLISHED_BASALT.defaultBlockState();
+
+        for (int dx = -26; dx <= 26; dx++) {
+            for (int dz = -26; dz <= 26; dz++) {
+                double distance = Math.sqrt(dx * dx + dz * dz);
+                if (distance > 26.0D) continue;
+                BlockState state;
+                if (distance >= 24.5D || Math.abs(distance - 17.0D) < 0.65D) {
+                    state = edge;
+                } else if (Math.abs(distance - 9.0D) < 0.65D) {
+                    state = Blocks.AMETHYST_BLOCK.defaultBlockState();
+                } else if (((dx >> 1) + (dz >> 1)) % 2 == 0) {
+                    state = floor;
+                } else {
+                    state = dark;
+                }
+                q.set(new BlockPos(cx + dx, y, cz + dz), state);
+                if (distance > 23.0D && distance < 25.5D) {
+                    q.set(new BlockPos(cx + dx, y - 1, cz + dz), edge);
+                }
+            }
+        }
+
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                q.set(new BlockPos(cx + dx, y, cz + dz), core);
+            }
+        }
+        for (int i = 0; i < 8; i++) {
+            double angle = i * Math.PI / 4.0D;
+            int x = cx + (int) Math.round(Math.cos(angle) * 20.0D);
+            int z = cz + (int) Math.round(Math.sin(angle) * 20.0D);
+            for (int h = 1; h <= 5; h++) {
+                q.set(new BlockPos(x, y + h, z),
+                        h % 2 == 0 ? Blocks.CRYING_OBSIDIAN.defaultBlockState()
+                                : Blocks.POLISHED_BLACKSTONE.defaultBlockState());
+            }
+            q.set(new BlockPos(x, y + 6, z), Blocks.SOUL_LANTERN.defaultBlockState());
+        }
+    }
+
     public void buildMainIsland(BuildQueue q, RandomSource r) {
         island(q, main.getX(), top, main.getZ(), 15, r);
         for (int i = 0; i < 6; i++) {
@@ -84,8 +132,10 @@ public final class Arena {
         int y = top;
         int z = start.getZ();
         BlockState plat = Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
-        BlockState lamp = Blocks.SEA_LANTERN.defaultBlockState();
-        disc(q, x, y, z, 4, plat);
+        BlockState edge = Blocks.CRYING_OBSIDIAN.defaultBlockState();
+        BlockState lamp = Blocks.SOUL_LANTERN.defaultBlockState();
+        disc(q, x, y, z, 4, edge);
+        disc(q, x, y, z, 3, plat);
         platforms.add(new BlockPos(x, y, z));
         int index = 0;
         int endX = finish.getX() - FINAL_RADIUS - 3;
@@ -98,10 +148,18 @@ public final class Arena {
             z = Mth.clamp(z + r.nextInt(5) - 2, start.getZ() - 8, start.getZ() + 8);
             for (int dx = -size; dx <= size; dx++) {
                 for (int dz = -size; dz <= size; dz++) {
-                    q.set(new BlockPos(x + dx, y, z + dz), plat);
+                    boolean rim = Math.abs(dx) == size || Math.abs(dz) == size;
+                    q.set(new BlockPos(x + dx, y, z + dz), rim ? edge : plat);
+                    if (size >= 2 && rim) {
+                        q.set(new BlockPos(x + dx, y - 1, z + dz), Blocks.BLACKSTONE.defaultBlockState());
+                    }
                 }
             }
-            q.set(new BlockPos(x, y, z), lamp);
+            q.set(new BlockPos(x, y - 1, z), Blocks.CRYING_OBSIDIAN.defaultBlockState());
+            q.set(new BlockPos(x, y + 1, z), lamp);
+            if (index % 3 == 0) {
+                q.set(new BlockPos(x, y - 2, z), Blocks.CHAIN.defaultBlockState());
+            }
             platforms.add(new BlockPos(x, y, z));
         }
     }

@@ -71,6 +71,8 @@ public final class BattleManager {
     static final class State {
         final ServerLevel level;
         final BlockPos ground;
+        final ServerLevel returnLevel;
+        final BlockPos returnGround;
         final Arena arena;
         UUID colossus;
         Stage stage = Stage.COLOSSUS;
@@ -90,6 +92,9 @@ public final class BattleManager {
         final Map<UUID, GameType> prevMode = new HashMap<>();
         final Map<UUID, Long> respawnAt = new HashMap<>();
         final Map<UUID, Vec3> lastSafe = new HashMap<>();
+        final Map<UUID, Vec3> originPositions = new HashMap<>();
+        final Map<UUID, Float> originYaw = new HashMap<>();
+        final Map<UUID, Float> originPitch = new HashMap<>();
         final UUID[] anchors = new UUID[4];
         final RandomSource random;
         double floorHp;
@@ -120,10 +125,13 @@ public final class BattleManager {
         int candidateAdaptation = -1;
         int candidateSamples;
         String barLabel = "Колосс";
+        UUID battlePortal;
 
-        State(ServerLevel level, BlockPos ground) {
+        State(ServerLevel level, BlockPos ground, ServerLevel returnLevel, BlockPos returnGround) {
             this.level = level;
             this.ground = ground;
+            this.returnLevel = returnLevel;
+            this.returnGround = returnGround;
             this.arena = new Arena(level, ground);
             this.random = level.random;
         }
@@ -146,20 +154,77 @@ public final class BattleManager {
         if (rt != null) {
             return;
         }
+
+        ServerLevel destination = level.getServer().getLevel(RiftDimension.KEY);
+        if (destination == null) {
+            for (ServerPlayer player : level.players()) {
+                if (player.distanceToSqr(colossus) < 320.0D * 320.0D) {
+                    player.displayClientMessage(Component.literal(
+                            "Измерение Разлома не загружено. Перезапустите мир после установки обновления."), false);
+                }
+            }
+            return;
+        }
+
         BattleData data = BattleData.get(level);
-        rt = new State(level, colossus.blockPosition());
+        BlockPos origin = colossus.blockPosition();
+        BlockPos arenaGround = RiftDimension.SPAWN;
+        rt = new State(destination, arenaGround, level, origin);
         rt.secondRun = data.secondRun;
-        rt.colossus = colossus.getUUID();
+
+        List<ServerPlayer> participants = new ArrayList<>();
+        for (ServerPlayer player : level.players()) {
+            double dx = player.getX() - origin.getX();
+            double dz = player.getZ() - origin.getZ();
+            if (dx * dx + dz * dz <= 320.0D * 320.0D) {
+                participants.add(player);
+                rt.members.add(player.getUUID());
+                rt.originPositions.put(player.getUUID(), player.position());
+                rt.originYaw.put(player.getUUID(), player.getYRot());
+                rt.originPitch.put(player.getUUID(), player.getXRot());
+            }
+        }
+
+        RiftColossusEntity battleBoss = ModEntities.COLOSSUS.get().create(destination);
+        if (battleBoss == null) {
+            rt = null;
+            for (ServerPlayer player : participants) {
+                player.displayClientMessage(Component.literal("Не удалось открыть арену Разлома."), false);
+            }
+            return;
+        }
+
+        Vec3 center = Vec3.atBottomCenterOf(arenaGround);
+        battleBoss.moveTo(center.x + 0.5D, center.y + 1.0D, center.z - 12.0D, 0.0F, 0.0F);
+        battleBoss.forceFromRift();
+        battleBoss.setHealth(battleBoss.getMaxHealth());
+        destination.addFreshEntity(battleBoss);
+        colossus.discard();
+        rt.colossus = battleBoss.getUUID();
+
+        GiantRiftEntity portal = GiantRiftEntity.openBattlePortal(destination,
+                new Vec3(center.x + 0.5D, center.y + 13.0D, center.z - 15.0D));
+        rt.battlePortal = portal == null ? null : portal.getUUID();
+
+        for (int i = 0; i < participants.size(); i++) {
+            ServerPlayer player = participants.get(i);
+            double angle = Math.PI * 2.0D * i / Math.max(1, participants.size());
+            double radius = participants.size() == 1 ? 13.0D : 11.0D;
+            player.teleportTo(destination,
+                    center.x + 0.5D + Math.cos(angle) * radius,
+                    center.y + 1.0D,
+                    center.z + 13.0D + Math.sin(angle) * radius,
+                    player.getYRot(), player.getXRot());
+            rt.bar.addPlayer(player);
+        }
+
         data.active = true;
-        data.ground = colossus.blockPosition();
+        data.ground = origin;
         data.stage = Stage.COLOSSUS.ordinal();
         data.setDirty();
-        colossus.setBattleControlled(true);
-        colossus.setEvolutionState(0, RiftColossusEntity.ADAPT_BALANCED);
-        colossus.forceFromRift();
-        colossus.setHealth(colossus.getMaxHealth());
+
+        rt.arena.buildOpeningPlatform(rt.queue);
         rt.bar.setVisible(true);
-        syncMembers();
         enterStage(Stage.COLOSSUS);
     }
 
@@ -436,7 +501,7 @@ public final class BattleManager {
             return;
         }
         if (!rt.ready) {
-            boolean needsBuild = rt.stage == Stage.WORLDS || rt.stage == Stage.ESCAPE || rt.stage == Stage.QUIET
+            boolean needsBuild = rt.stage == Stage.COLOSSUS || rt.stage == Stage.WORLDS || rt.stage == Stage.ESCAPE || rt.stage == Stage.QUIET
                     || rt.stage == Stage.FACE || rt.stage == Stage.DEAD || rt.stage == Stage.END_OF_WORLD
                     || rt.stage == Stage.HEART || rt.stage == Stage.OBLIVION;
             if (!needsBuild || (rt.queue.isEmpty() && (rt.bg.isEmpty() || rt.stage == Stage.WORLDS))) {
@@ -728,10 +793,11 @@ public final class BattleManager {
                     c.setBattlePhase(1);
                     c.setHoverCenter(null, 0.0D);
                     c.setFormNow(0);
+                    c.setYRot(0.0F);
                     c.playAnimation(RiftColossusEntity.ANIM_INTRO, 100);
                     rt.floorHp = Stage.COLOSSUS.hpFloor * c.getMaxHealth();
                 }
-                cinematic("THE RIFT COLOSSUS", "A COLOSSAL PRESENCE EMERGES", 110, 0xFFB070FF);
+                cinematic("THE RIFT IS BREAKING", "SOMETHING MASSIVE IS PUSHING THROUGH", 130, 0xFFB070FF);
                 arrive(s, s.track, 0);
                 say("Колосс", "Ты правда думаешь, что ЭТО — мой настоящий облик?", 100);
             }
@@ -783,14 +849,17 @@ public final class BattleManager {
                     c.setAttackScale(0.0F);
                     c.setSmashBlocks(false);
                     c.setFormNow(0);
-                    c.teleportTo(rt.wallX - 12.0D, a.top + 11.0D, a.start.getZ());
+                    c.teleportTo(rt.wallX - 18.0D, a.top + 13.0D, a.start.getZ());
                     c.setForm(1);
-                    c.roar();
-                    c.setHoverCenter(new Vec3(rt.wallX - 12.0D, a.top + 11.0D, a.start.getZ()), 0.0D);
+                    c.playAnimation(RiftColossusEntity.ANIM_PURSUIT, 100);
+                    c.setHoverCenter(new Vec3(rt.wallX - 18.0D, a.top + 13.0D, a.start.getZ()), 0.0D);
                 }
-                fx("shake", 60, 2.0F);
+                rt.level.setDayTime(18000L);
+                rt.level.setWeatherParameters(0, 0, true, true);
+                fx("black", 70, 1.0F);
+                fx("shake", 75, 2.8F);
                 arrive(s, s.track, 0);
-                say("Колосс", "БЕГИ.", 60);
+                say("Колосс", "БЕГИ. НЕ ОГЛЯДЫВАЙСЯ.", 80);
             }
             case FACE -> {
                 barLook("Лицо", BossEvent.BossBarColor.WHITE);
@@ -993,14 +1062,38 @@ public final class BattleManager {
             return;
         }
         if (rt.phase == 0) {
-            if (rt.stageTick >= 100L) {
+            double emergence = Mth.clamp(rt.stageTick / 100.0D, 0.0D, 1.0D);
+            c.teleportTo(rt.ground.getX() + 0.5D, rt.ground.getY() + 1.0D,
+                    rt.ground.getZ() - 12.0D + emergence * 6.0D);
+            if (rt.stageTick % 3L == 0L) {
+                double ring = 4.0D + emergence * 8.0D;
+                for (int i = 0; i < 16; i++) {
+                    double angle = i * Math.PI * 2.0D / 16.0D + rt.stageTick * 0.035D;
+                    double x = rt.ground.getX() + 0.5D + Math.cos(angle) * ring;
+                    double z = rt.ground.getZ() - 12.0D + Math.sin(angle) * ring * 0.22D;
+                    rt.level.sendParticles(ParticleTypes.REVERSE_PORTAL, x, rt.ground.getY() + 7.0D,
+                            z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
+                }
+                rt.level.sendParticles(ParticleTypes.ASH, c.getX(), c.getY() + 5.0D, c.getZ(),
+                        12, 3.0D, 4.0D, 2.0D, 0.015D);
+            }
+            if (rt.stageTick >= 100L && c.onGround()) {
                 rt.phase = 1;
+                if (rt.battlePortal != null) {
+                    Entity portal = rt.level.getEntity(rt.battlePortal);
+                    if (portal instanceof GiantRiftEntity rift) {
+                        rift.shatter();
+                    }
+                    rt.battlePortal = null;
+                }
+                fx("shake", 48, 2.8F);
+                fx("flash", 10, 0.7F);
                 c.setBattlePhase(1);
                 c.setInvulnerable(false);
                 c.setPassive(false);
                 c.setSmashBlocks(true);
                 c.setAttackScale(1.0F);
-                c.playAnimation(RiftColossusEntity.ANIM_ROAR, 30);
+                c.playAnimation(RiftColossusEntity.ANIM_APOCALYPSE, 55);
                 say("Колосс", "Теперь посмотрим, сколько продержится твой мир.", 90);
             }
             return;
@@ -1274,8 +1367,34 @@ public final class BattleManager {
             }
         }
         if (rt.stageTick % 2 == 0) {
-            rt.level.sendParticles(ParticleTypes.PORTAL, rt.wallX, a.top + 2.0D, a.start.getZ(), 90, 0.5D, 5.0D, 9.0D, 0.4D);
-            rt.level.sendParticles(ParticleTypes.SQUID_INK, rt.wallX, a.top + 2.0D, a.start.getZ(), 40, 0.5D, 5.0D, 9.0D, 0.02D);
+            rt.level.sendParticles(ParticleTypes.REVERSE_PORTAL, rt.wallX, a.top + 2.0D, a.start.getZ(),
+                    90, 0.5D, 5.0D, 9.0D, 0.28D);
+            rt.level.sendParticles(ParticleTypes.SQUID_INK, rt.wallX, a.top + 2.0D, a.start.getZ(),
+                    55, 0.5D, 5.0D, 9.0D, 0.025D);
+            rt.level.sendParticles(ParticleTypes.ASH, rt.wallX - 2.0D, a.top + 3.0D, a.start.getZ(),
+                    35, 2.0D, 5.0D, 9.0D, 0.012D);
+        }
+        if (rt.stageTick % 12L == 0L) {
+            ServerPlayer target = alive().stream().findFirst().orElse(null);
+            if (target != null) {
+                rt.level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME,
+                        target.getX() - 8.0D, a.top + 1.0D, target.getZ(),
+                        22, 5.0D, 1.0D, 5.0D, 0.015D);
+            }
+        }
+        if (rt.stageTick % 8L == 0L) {
+            int crumbleX = wx - 3;
+            for (int dx = -2; dx <= 1; dx++) {
+                for (int dz = -5; dz <= 5; dz++) {
+                    for (int dy = -1; dy <= 0; dy++) {
+                        BlockPos broken = new BlockPos(crumbleX + dx, a.top + dy, a.start.getZ() + dz);
+                        if (!rt.level.getBlockState(broken).isAir()
+                                && rt.level.getBlockState(broken).getBlock() != Blocks.BEDROCK) {
+                            rt.level.setBlock(broken, Blocks.AIR.defaultBlockState(), 2);
+                        }
+                    }
+                }
+            }
         }
         boolean allFinished = !alive().isEmpty();
         for (ServerPlayer p : alive()) {
@@ -1929,40 +2048,50 @@ public final class BattleManager {
     }
 
     private static void completeEnding(RiftColossusEntity c, boolean secret) {
+        State s = rt;
+        ServerLevel battleLevel = s.level;
+        ServerLevel returnLevel = s.returnLevel;
+        BlockPos returnGround = s.returnGround;
         c.setBattleControlled(false);
         c.setInvulnerable(false);
         c.setNoAi(false);
-        c.hurt(rt.level.damageSources().genericKill(), Float.MAX_VALUE);
+        c.hurt(battleLevel.damageSources().genericKill(), Float.MAX_VALUE);
         fx("white_hold", 10, 1.0F);
-        ServerLevel level = rt.level;
-        for (GiantRiftEntity rift : level.getEntitiesOfClass(GiantRiftEntity.class, new AABB(rt.ground).inflate(600.0D, 400.0D, 600.0D))) {
+
+        for (GiantRiftEntity rift : battleLevel.getEntitiesOfClass(GiantRiftEntity.class,
+                new AABB(s.ground).inflate(600.0D, 400.0D, 600.0D))) {
             rift.discard();
         }
-        long day = level.getDayTime() / 24000L;
-        level.setDayTime((day + 1L) * 24000L + 100L);
         for (ServerPlayer p : members()) {
             restoreForgotten(p);
             if (p.isSpectator()) {
-                GameType prev = rt.prevMode.getOrDefault(p.getUUID(), GameType.SURVIVAL);
+                GameType prev = s.prevMode.getOrDefault(p.getUUID(), GameType.SURVIVAL);
                 p.setGameMode(prev);
             }
             p.setHealth(p.getMaxHealth());
-            p.teleportTo(level, rt.ground.getX() + 0.5D, rt.ground.getY() + 1.0D, rt.ground.getZ() + 0.5D, p.getYRot(), p.getXRot());
+            Vec3 home = s.originPositions.getOrDefault(p.getUUID(),
+                    Vec3.atBottomCenterOf(returnGround).add(0.5D, 1.0D, 0.5D));
+            float yaw = s.originYaw.getOrDefault(p.getUUID(), p.getYRot());
+            float pitch = s.originPitch.getOrDefault(p.getUUID(), p.getXRot());
+            p.teleportTo(returnLevel, home.x, home.y, home.z, yaw, pitch);
             p.removeAllEffects();
             p.giveExperienceLevels(10);
         }
-        ItemEntity heart = new ItemEntity(level, rt.ground.getX() + 0.5D, rt.ground.getY() + 2.0D, rt.ground.getZ() + 0.5D,
+
+        ItemEntity heart = new ItemEntity(returnLevel, returnGround.getX() + 0.5D,
+                returnGround.getY() + 1.0D, returnGround.getZ() + 0.5D,
                 new ItemStack(ModItems.RIFT_HEART.get()));
-        level.addFreshEntity(heart);
+        returnLevel.addFreshEntity(heart);
         if (secret) {
-            ItemEntity star = new ItemEntity(level, rt.ground.getX() + 1.5D, rt.ground.getY() + 2.0D,
-                    rt.ground.getZ() + 0.5D, new ItemStack(Items.NETHER_STAR));
-            level.addFreshEntity(star);
-            Messages.title(level, Component.literal(rt.secretVariant >= 2 ? "ОБЕЩАНИЕ ОХОТНИКА" : "ТИХИЙ РАЗЛОМ")
+            ItemEntity star = new ItemEntity(returnLevel, returnGround.getX() + 1.5D,
+                    returnGround.getY() + 1.0D, returnGround.getZ() + 0.5D,
+                    new ItemStack(Items.NETHER_STAR));
+            returnLevel.addFreshEntity(star);
+            Messages.title(returnLevel, Component.literal(s.secretVariant >= 2 ? "ОБЕЩАНИЕ ОХОТНИКА" : "ТИХИЙ РАЗЛОМ")
                     .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
-                    Component.literal(rt.secretVariant >= 2 ? "На этот раз ни один мир не будет забыт." : "Даже катастрофа может закончиться иначе."));
+                    Component.literal(s.secretVariant >= 2 ? "На этот раз ни один мир не будет забыт." : "Даже катастрофа может закончиться иначе."));
         } else {
-            Messages.title(level, Component.literal("РАЗЛОМ ЗАКРЫТ").withStyle(ChatFormatting.GOLD),
+            Messages.title(returnLevel, Component.literal("РАЗЛОМ ЗАКРЫТ").withStyle(ChatFormatting.GOLD),
                     Component.literal("Солнце снова встаёт. Острова остались в небе."));
         }
         fx("clear", 80, 1.0F);
@@ -2093,11 +2222,20 @@ public final class BattleManager {
             return;
         }
         State s = rt;
-        for (ServerPlayer p : members()) {
-            s.bar.removePlayer(p);
-            AttributeInstance inst = p.getAttribute(Attributes.MAX_HEALTH);
+        for (UUID id : new HashSet<>(s.members)) {
+            ServerPlayer player = s.level.getServer().getPlayerList().getPlayer(id);
+            if (player == null) continue;
+            s.bar.removePlayer(player);
+            AttributeInstance inst = player.getAttribute(Attributes.MAX_HEALTH);
             if (inst != null) {
                 inst.removeModifier(HP_MOD);
+            }
+            if (player.level() == s.level && s.returnLevel != s.level) {
+                Vec3 home = s.originPositions.getOrDefault(id,
+                        Vec3.atBottomCenterOf(s.returnGround).add(0.5D, 1.0D, 0.5D));
+                float yaw = s.originYaw.getOrDefault(id, player.getYRot());
+                float pitch = s.originPitch.getOrDefault(id, player.getXRot());
+                player.teleportTo(s.returnLevel, home.x, home.y, home.z, yaw, pitch);
             }
         }
         s.bar.removeAllPlayers();

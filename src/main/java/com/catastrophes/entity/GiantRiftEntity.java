@@ -42,6 +42,8 @@ public class GiantRiftEntity extends Entity {
     private float size;
     private float clientSize;
     private float prevClientSize;
+    private boolean visualOnly;
+    private boolean shattering;
 
     public GiantRiftEntity(EntityType<? extends GiantRiftEntity> type, Level level) {
         super(type, level);
@@ -69,6 +71,31 @@ public class GiantRiftEntity extends Entity {
         Messages.title(level, Component.translatable("story.catastrophes.giant.title"),
                 Component.translatable("story.catastrophes.giant.subtitle"));
         return e;
+    }
+
+    public static GiantRiftEntity openBattlePortal(ServerLevel level, Vec3 position) {
+        GiantRiftEntity portal = ModEntities.GIANT_RIFT.get().create(level);
+        if (portal == null) {
+            return null;
+        }
+        portal.visualOnly = true;
+        portal.size = 0.0F;
+        portal.syncSize();
+        portal.moveTo(position.x, position.y, position.z, 0.0F, 0.0F);
+        level.addFreshEntity(portal);
+        level.playSound(null, position.x, position.y, position.z,
+                SoundEvents.ENDER_DRAGON_GROWL, SoundSource.HOSTILE, 48.0F, 0.35F);
+        level.playSound(null, position.x, position.y, position.z,
+                SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.HOSTILE, 36.0F, 0.45F);
+        return portal;
+    }
+
+    public void shatter() {
+        if (!this.level().isClientSide && visualOnly) {
+            shattering = true;
+            this.level().playSound(null, getX(), getY(), getZ(),
+                    SoundEvents.GENERIC_EXPLODE, SoundSource.HOSTILE, 30.0F, 0.55F);
+        }
     }
 
     public float getSize() {
@@ -113,6 +140,42 @@ public class GiantRiftEntity extends Entity {
     private void serverTick(ServerLevel level) {
         age++;
         Vec3 c = this.position();
+        if (visualOnly) {
+            if (shattering) {
+                size = Math.max(0.0F, size - MAX_RADIUS / 18.0F);
+                if (age % 2 == 0) {
+                    level.sendParticles(ParticleTypes.REVERSE_PORTAL, c.x, c.y, c.z,
+                            90, 12.0D, 16.0D, 1.5D, 0.35D);
+                    level.sendParticles(ParticleTypes.ELECTRIC_SPARK, c.x, c.y, c.z,
+                            65, 11.0D, 13.0D, 1.0D, 0.15D);
+                }
+                syncSize();
+                if (size <= 0.0F) discard();
+                return;
+            }
+            int openTicks = 70;
+            int holdUntil = 190;
+            if (age <= openTicks) {
+                size = MAX_RADIUS * age / (float) openTicks;
+            } else if (age <= holdUntil) {
+                size = MAX_RADIUS;
+            } else {
+                size = Math.max(0.0F, MAX_RADIUS * (1.0F - (age - holdUntil) / 90.0F));
+            }
+            syncSize();
+            if (age % 9 == 0) {
+                level.playSound(null, c.x, c.y, c.z, SoundEvents.PORTAL_AMBIENT,
+                        SoundSource.HOSTILE, 28.0F, 0.32F + level.random.nextFloat() * 0.08F);
+            }
+            if (age % 3 == 0) {
+                level.sendParticles(ParticleTypes.REVERSE_PORTAL, c.x, c.y, c.z,
+                        18, 10.0D, 13.0D, 1.0D, 0.14D);
+                level.sendParticles(ParticleTypes.ASH, c.x, c.y, c.z,
+                        12, 11.0D, 12.0D, 1.0D, 0.015D);
+            }
+            if (size <= 0.0F) discard();
+            return;
+        }
         if (phase == 0) {
             size = Math.min(MAX_RADIUS, size + MAX_RADIUS / OPEN_TICKS);
             syncSize();
@@ -285,6 +348,8 @@ public class GiantRiftEntity extends Entity {
         bossSpawned = tag.getBoolean("Boss");
         lifted = tag.getInt("Lifted");
         size = tag.getFloat("Size");
+        visualOnly = tag.getBoolean("VisualOnly");
+        shattering = tag.getBoolean("Shattering");
         this.entityData.set(DATA_SIZE, size);
     }
 
@@ -295,5 +360,7 @@ public class GiantRiftEntity extends Entity {
         tag.putBoolean("Boss", bossSpawned);
         tag.putInt("Lifted", lifted);
         tag.putFloat("Size", size);
+        tag.putBoolean("VisualOnly", visualOnly);
+        tag.putBoolean("Shattering", shattering);
     }
 }
