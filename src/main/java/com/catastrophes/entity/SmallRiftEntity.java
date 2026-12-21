@@ -211,6 +211,7 @@ public class SmallRiftEntity extends Entity {
     protected void readAdditionalSaveData(CompoundTag tag) {
         age = tag.getInt("Age");
         lifetime = tag.getInt("Life");
+        this.entityData.set(DATA_RIFT_TYPE, Mth.clamp(tag.getInt("RiftType"), 0, 3));
         if (lifetime <= 0) {
             lifetime = 900;
         }
@@ -220,5 +221,6 @@ public class SmallRiftEntity extends Entity {
     protected void addAdditionalSaveData(CompoundTag tag) {
         tag.putInt("Age", age);
         tag.putInt("Life", lifetime);
+        tag.putInt("RiftType", getRiftType());
     }
 }
