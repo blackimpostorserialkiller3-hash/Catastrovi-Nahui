@@ -81,5 +81,18 @@ public class Config {
             .comment("Good ending: seconds the player has to survive while the Colossus falls apart")
             .defineInRange("decaySeconds", 300, 30, 3600);
 
+    public static final ForgeConfigSpec.BooleanValue COLOSSUS_EVOLUTION_ENABLED = B
+            .comment("Enable the Colossus rage and combat evolution system")
+            .define("colossusEvolutionEnabled", true);
+    public static final ForgeConfigSpec.BooleanValue COLOSSUS_ADAPTATION_ENABLED = B
+            .comment("Let the Colossus adapt to the party's distance and movement style")
+            .define("colossusAdaptationEnabled", true);
+    public static final ForgeConfigSpec.DoubleValue COLOSSUS_RAGE_PER_SECOND = B
+            .comment("Passive Colossus rage gained each second during active combat")
+            .defineInRange("colossusRagePerSecond", 0.65D, 0.0D, 5.0D);
+    public static final ForgeConfigSpec.DoubleValue COLOSSUS_RAGE_ATTACK_BONUS = B
+            .comment("Maximum attack cadence bonus at 100 rage")
+            .defineInRange("colossusRageAttackBonus", 0.22D, 0.0D, 1.0D);
+
     public static final ForgeConfigSpec SPEC = B.build();
 }
