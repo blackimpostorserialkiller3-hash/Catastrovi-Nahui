@@ -29,12 +29,15 @@ import net.minecraft.world.entity.Pose;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.lwjgl.glfw.GLFW;
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
 
 /**
  * The Colossus' last stand: a Friday-Night-Funkin' style song duel. The Colossus (left, autoplay, black notes with a shaking
  * white star) and the player (right, own skin, classic arrows). Both are real 3D models.
  */
 public class FnfScreen extends Screen {
+    private static final Logger LOG = LogUtils.getLogger();
     private static final int[] LANE_COLOR = {0xC24B99, 0x00FFFF, 0x12FA05, 0xF9393F};
     private static final double WINDOW_SHIT = 160.0D;
     private static final double LEAD_IN_MS = 3600.0D;
@@ -49,6 +52,8 @@ public class FnfScreen extends Screen {
     private long finishedAt;
     private boolean finalWin;
     private boolean resultSent;
+    private String chartError;
+    private boolean puppetRenderFailureLogged;
 
     private final boolean[] down = new boolean[4];
     private final long[] pressFlash = new long[4];
@@ -87,6 +92,14 @@ public class FnfScreen extends Screen {
         }
         chart = FnfChart.load();
         startAt = System.nanoTime() + (long) (LEAD_IN_MS * 1.0E6D);
+        if (chart.opponent.isEmpty() || chart.player.isEmpty() || chart.endTime <= 0.0D) {
+            chartError = "FNF chart is missing or invalid. Check latest.log.";
+            finished = true;
+            finalWin = false;
+            finishedAt = System.nanoTime();
+            LOG.error("FNF finale cannot start: no playable chart was loaded (source='{}')", chart.source);
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         try {
             if (mc.level != null && mc.player != null) {
@@ -238,16 +251,28 @@ public class FnfScreen extends Screen {
     }
 
     private void startAudio() {
-        audioStarted = true;
-        Minecraft mc = Minecraft.getInstance();
-        var holder = ModSounds.MUSIC.get("fnf");
-        if (holder == null) {
+        if (audioStarted) {
             return;
         }
-        SoundEvent event = holder.get();
-        song = new SimpleSoundInstance(event.getLocation(), SoundSource.MUSIC, (float) (double) ClientConfig.FNF_VOLUME.get(), 1.0F,
-                SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, 0.0D, 0.0D, 0.0D, true);
-        mc.getSoundManager().play(song);
+        Minecraft mc = Minecraft.getInstance();
+        try {
+            var holder = ModSounds.MUSIC.get("fnf");
+            if (holder == null) {
+                throw new IllegalStateException("The FNF sound event was not registered");
+            }
+            SoundEvent event = holder.get();
+            song = new SimpleSoundInstance(event.getLocation(), SoundSource.MUSIC,
+                    (float) (double) ClientConfig.FNF_VOLUME.get(), 1.0F,
+                    SoundInstance.createUnseededRandom(), false, 0,
+                    SoundInstance.Attenuation.NONE, 0.0D, 0.0D, 0.0D, true);
+            mc.getSoundManager().play(song);
+        } catch (RuntimeException e) {
+            song = null;
+            LOG.error("Could not start the FNF soundtrack; continuing in silent mode", e);
+        } finally {
+            // A missing/failed sound must not freeze note timing or the battle screen.
+            audioStarted = true;
+        }
     }
 
     private void update(double t) {
@@ -451,6 +476,15 @@ public class FnfScreen extends Screen {
         if (chart == null) {
             return;
         }
+        if (chartError != null) {
+            g.fillGradient(0, 0, this.width, this.height, 0xFF0A0614, 0xFF1B0F2B);
+            g.drawCenteredString(this.font, "FNF CHART ERROR", this.width / 2, this.height / 2 - 18, 0xFFFF6060);
+            g.drawCenteredString(this.font, chartError, this.width / 2, this.height / 2 + 4, 0xFFE0D8FF);
+            if ((System.nanoTime() - finishedAt) / 1.0E6D > 2200.0D) {
+                closeAndReport();
+            }
+            return;
+        }
         double t = now();
         update(t);
         g.fillGradient(0, 0, this.width, this.height, 0xFF0A0614, 0xFF1B0F2B);
@@ -458,6 +492,10 @@ public class FnfScreen extends Screen {
         try {
             drawPuppets(g, t);
         } catch (Throwable e) {
+            if (!puppetRenderFailureLogged) {
+                LOG.error("FNF character rendering failed; keeping the rhythm battle alive without the 3D puppets", e);
+                puppetRenderFailureLogged = true;
+            }
             closeOverlay(true);
             colossus = null;
             puppet = null;
@@ -643,7 +681,7 @@ public class FnfScreen extends Screen {
         for (int side = 0; side < 2; side++) {
             boolean opp = side == 0;
             for (FnfChart.Note n : opp ? chart.opponent : chart.player) {
-                if (n.len <= 0.0D || (opp && n.state == 1 && n.time + n.len < t) || (!opp && (n.state == 2 && false))) {
+                if (n.len <= 0.0D || (opp && n.state == 1 && n.time + n.len < t)) {
                     continue;
                 }
                 if (n.time - t > 2200.0D) {
