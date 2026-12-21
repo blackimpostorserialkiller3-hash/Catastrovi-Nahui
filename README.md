@@ -65,6 +65,6 @@ Commands (op): `/catastrophe battle start [stage]`, `/catastrophe battle stage <
 FNF: chart is `assets/catastrophes/fnf/chart.json`; drop a new Codename chart into `config/catastrophes/fnf-chart.json` to override without rebuilding.
 Client config: `fnfOffsetMs`, `desktopOverlay` (F10 closes the desktop window), `useSystemUserName`, `fnfDownscroll`, `fnfVolume`.
 
-**Stability note:** `desktopOverlay` is experimental and is disabled by default. It creates a second GLFW/OpenGL window; keep it set to `false` on modpacks that use custom window, borderless, or graphics hooks (for example, combinations of rendering optimizers). The Colossus remains visible inside the FNF screen. If a custom chart in `config/catastrophes/fnf-chart.json` is malformed, the mod now falls back to the bundled chart and writes the reason to `latest.log`.
+**Stability note:** `desktopOverlay` is experimental and is disabled by default. The desktop window now requests a Minecraft-compatible OpenGL 3.2 core context, keeps its own LWJGL capabilities, composites with a core-profile shader, and restores Minecraft's main context in a `finally` path. Initialization or rendering failures disable the overlay and leave the Colossus inside the FNF screen. Keep it disabled if your graphics driver or window-management mods still cause native instability. If a custom chart in `config/catastrophes/fnf-chart.json` is malformed, the mod now falls back to the bundled chart and writes the reason to `latest.log`.
 
 Nothing here has been verified in a live in-game session yet.
