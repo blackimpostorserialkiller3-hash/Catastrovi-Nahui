@@ -729,8 +729,8 @@ public class FnfScreen extends Screen {
         }
         float shake = cameraShake(t);
         g.pose().pushPose();
-        g.pose().translate(shake * (float) Math.sin(t * 0.19D), shake * (float) Math.cos(t * 0.23D), 0.0F);
         try {
+            g.pose().translate(shake * (float) Math.sin(t * 0.19D), shake * (float) Math.cos(t * 0.23D), 0.0F);
             drawPuppets(g, t);
         } catch (Throwable e) {
             if (!puppetRenderFailureLogged) {
@@ -740,16 +740,33 @@ public class FnfScreen extends Screen {
             closeOverlay(true);
             colossus = null;
             puppet = null;
+        } finally {
+            g.pose().popPose();
         }
-        drawStrums(g, t);
-        drawNotes(g, t);
-        drawHud(g, t);
-        g.pose().popPose();
-        drawPhaseBanner(g, t);
-        drawTopLabels(g, t);
-        if (!audioStarted && t < -500.0D) {
-            String text = t < -2200.0D ? "SOMETHING IS CLIMBING OUT..." : "GET READY";
-            g.drawCenteredString(this.font, text, this.width / 2, this.height / 2 - 4, 0xFFE0D0FF);
+
+        // Flush all 3D character work before switching to the rhythm-game foreground.
+        // The lanes intentionally stay still while the arena and characters react to hits.
+        g.flush();
+        RenderSystem.disableDepthTest();
+        try {
+            g.pose().pushPose();
+            g.pose().translate(0.0F, 0.0F, 1800.0F);
+            drawNoteLanes(g, t);
+            drawNotes(g, t);
+            drawStrums(g, t);
+            drawHud(g, t);
+            // Portraits in the health bar use the entity renderer; restore the overlay depth state afterwards.
+            RenderSystem.disableDepthTest();
+            drawPhaseBanner(g, t);
+            drawTopLabels(g, t);
+            if (!audioStarted && t < -500.0D) {
+                String text = t < -2200.0D ? "SOMETHING IS CLIMBING OUT..." : "GET READY";
+                g.drawCenteredString(this.font, text, this.width / 2, this.height / 2 - 4, 0xFFE0D0FF);
+            }
+            g.pose().popPose();
+            g.flush();
+        } finally {
+            RenderSystem.enableDepthTest();
         }
         // Gameplay has stopped while the results card is displayed.
     }
@@ -874,9 +891,145 @@ public class FnfScreen extends Screen {
             int x = this.width / 2 + (int) (Math.sin(t * 0.003D + i * 1.4D) * (10 + i * 3));
             g.fill(x - 1, y, x + 2, y + 16 + i * 2, (seamAlpha << 24) | (accent & 0x00FFFFFF));
         }
+        // Distant industrial skyline: a readable silhouette behind both performers.
+        drawArenaArchitecture(g, t, horizon, accent);
+        // The floor is now a real raised duel platform rather than only a perspective grid.
+        drawActorPlatform(g, this.width * 0.14F, horizon + this.height * 0.18F, this.width * 0.20F, accent, t, false);
+        drawActorPlatform(g, this.width * 0.88F, horizon + this.height * 0.18F, this.width * 0.20F, accent, t, true);
+        drawRiftGate(g, t, accent);
         // Thin scanlines give the stage a deliberate arcade-display texture.
         for (int y = 0; y < this.height; y += 5) {
             g.fill(0, y, this.width, y + 1, 0x08000000);
+        }
+    }
+
+    private void drawArenaArchitecture(GuiGraphics g, double t, int horizon, int accent) {
+        int w = this.width;
+        int h = this.height;
+        float phaseHeat = fnfPhase == 3 ? 1.0F : (fnfPhase == 2 ? 0.55F : 0.0F);
+        int silhouette = fnfPhase == 3 ? 0xFF190B20 : 0xFF07121F;
+        int window = (int) (35 + 28 * (0.5D + 0.5D * Math.sin(t * 0.003D)));
+        for (int i = 0; i < 22; i++) {
+            int x = i * w / 22;
+            int bw = Math.max(16, w / 34);
+            int height = (int) (h * (0.12F + ((i * 37) % 13) * 0.017F));
+            int top = horizon - height;
+            g.fill(x, top, x + bw, horizon + 1, silhouette);
+            g.fill(x + 3, top + 5, x + bw - 3, top + 7, (window << 24) | (accent & 0x00FFFFFF));
+            for (int row = 0; row < 4; row++) {
+                int wy = top + 16 + row * 13;
+                if (wy < horizon - 5 && ((i + row) % 3 != 0)) {
+                    g.fill(x + 5, wy, x + bw - 5, wy + 3, 0x553A7C9B);
+                }
+            }
+        }
+
+        // Side towers frame the performers but stay outside the rhythm lanes.
+        drawArenaPylon(g, (int) (w * 0.045F), horizon, h, accent, t, false, phaseHeat);
+        drawArenaPylon(g, (int) (w * 0.955F), horizon, h, accent, t, true, phaseHeat);
+
+        // Two diagonal spotlights converge on the portal at the centre of the stage.
+        BufferBuilder beams = begin();
+        Matrix4f matrix = g.pose().last().pose();
+        int beamAlpha = fnfPhase == 3 ? 0x1D : 0x13;
+        tri(beams, matrix, w * 0.06F, h * 0.10F, w * 0.18F, h * 0.10F,
+                w * 0.48F, horizon, (beamAlpha << 24) | (0x7DEBFF));
+        tri(beams, matrix, w * 0.94F, h * 0.10F, w * 0.82F, h * 0.10F,
+                w * 0.52F, horizon, (beamAlpha << 24) | (0xB978FF));
+        end(beams);
+    }
+
+    private void drawArenaPylon(GuiGraphics g, int x, int horizon, int h, int accent,
+                                double t, boolean right, float phaseHeat) {
+        int width = Math.max(14, this.width / 64);
+        int top = (int) (h * (0.12F + (right ? 0.02F : 0.0F)));
+        int left = right ? x - width : x;
+        g.fill(left - 8, top + 22, left + width + 8, horizon + 4, 0xCC050711);
+        g.fill(left, top, left + width, horizon, 0xFF101426);
+        g.fill(left + 3, top + 8, left + width - 3, horizon - 8, 0xFF080B17);
+        int pulse = (int) (90 + 85 * (0.5D + 0.5D * Math.sin(t * (0.004D + phaseHeat * 0.003D) + (right ? 1.2D : 0.0D))));
+        int glow = (pulse << 24) | (accent & 0x00FFFFFF);
+        g.fill(left + width / 2 - 2, top + 18, left + width / 2 + 2, horizon - 12, glow);
+        g.fill(left - 5, top + 18, left + width + 5, top + 22, (0xAA000000) | (accent & 0x00FFFFFF));
+        g.fill(left - 9, horizon - 7, left + width + 9, horizon + 2, 0xFF080B17);
+        drawOrbitRing(g, left + width / 2.0F, top + 30.0F, width * 1.2F,
+                t * (right ? -0.0008D : 0.0008D), (0x557777FF & 0xFF000000) | (accent & 0x00FFFFFF));
+    }
+
+    private void drawActorPlatform(GuiGraphics g, float cx, float cy, float width, int accent, double t, boolean bossSide) {
+        float half = width * 0.5F;
+        float depth = this.height * 0.085F;
+        float inset = width * 0.12F;
+        int top = bossSide ? 0xE0120A20 : 0xE0081722;
+        int edge = bossSide ? 0xFF9A55E8 : 0xFF45D7E8;
+        BufferBuilder bb = begin();
+        Matrix4f matrix = g.pose().last().pose();
+        tri(bb, matrix, cx - half, cy, cx + half, cy, cx + half - inset, cy + depth, top);
+        tri(bb, matrix, cx - half, cy, cx + half - inset, cy + depth, cx - half + inset, cy + depth, top);
+        tri(bb, matrix, cx - half, cy, cx + half, cy, cx + half, cy + 3.0F, edge);
+        tri(bb, matrix, cx - half, cy, cx - half + 3.0F, cy + depth, cx - half, cy + depth, edge);
+        end(bb);
+        float pulse = 0.5F + 0.5F * (float) Math.sin(t * 0.006D + (bossSide ? 1.0D : 0.0D));
+        int lineAlpha = (int) (55 + pulse * 75);
+        g.fill((int) (cx - half + inset), (int) cy + 5, (int) (cx + half - inset), (int) cy + 7,
+                (lineAlpha << 24) | (accent & 0x00FFFFFF));
+        g.fill((int) (cx - half + width * 0.32F), (int) (cy + depth * 0.54F),
+                (int) (cx + half - width * 0.32F), (int) (cy + depth * 0.54F + 2),
+                0x668CEBFF);
+    }
+
+    private void drawRiftGate(GuiGraphics g, double t, int accent) {
+        float cx = this.width * 0.5F;
+        float cy = this.height * 0.43F;
+        float pulse = 0.5F + 0.5F * (float) Math.sin(t * (0.0035D + Math.max(0, fnfPhase - 1) * 0.001D));
+        float radius = this.height * (0.145F + pulse * 0.012F + Math.max(0, fnfPhase - 1) * 0.018F);
+        drawOrbitRing(g, cx, cy, radius * 1.22F, t * 0.00055D, (0x557A4DCE & 0xFF000000) | (accent & 0x00FFFFFF));
+        drawOrbitRing(g, cx, cy, radius * 0.88F, -t * 0.0008D, 0x6673D8FF);
+        drawOrbitRing(g, cx, cy, radius * 0.56F, t * 0.0011D, 0x559A58E8);
+        int alpha = (int) (18 + pulse * 28 + Math.max(0, fnfPhase - 1) * 12);
+        g.fillGradient((int) (cx - radius * 0.38F), (int) (cy - radius),
+                (int) (cx + radius * 0.38F), (int) (cy + radius),
+                (alpha << 24) | (accent & 0x00FFFFFF), 0x00030716);
+        for (int i = 0; i < 8; i++) {
+            float a = (float) (t * 0.0007D + i * Math.PI / 4.0D);
+            float orbit = radius * (0.78F + (i % 2) * 0.16F);
+            float x = cx + (float) Math.cos(a) * orbit;
+            float y = cy + (float) Math.sin(a) * orbit * 0.72F;
+            int size = i % 2 == 0 ? 5 : 3;
+            g.fill((int) x - size, (int) y - size, (int) x + size, (int) y + size,
+                    (0xAA000000) | (accent & 0x00FFFFFF));
+        }
+    }
+
+    private void drawNoteLanes(GuiGraphics g, double t) {
+        int h = this.height;
+        float size = laneSize();
+        int top = 62;
+        int bottom = h - 32;
+        for (int side = 0; side < 2; side++) {
+            boolean opponent = side == 1;
+            float center = laneX(opponent, 1);
+            int half = (int) (size * 2.18F);
+            int left = (int) (center - half);
+            int right = (int) (center + half);
+            int accent = opponent ? 0xFFB879FF : 0xFF5CEBFF;
+            int panel = opponent ? 0xB5100A20 : 0xB509111D;
+            g.fillGradient(left, top, right, bottom,
+                    panel, opponent ? 0xC6080612 : 0xC6050C16);
+            g.fill(left, top, left + 2, bottom, 0xBB000000 | (accent & 0x00FFFFFF));
+            g.fill(right - 2, top, right, bottom, 0xBB000000 | (accent & 0x00FFFFFF));
+            g.fill(left + 2, top, right - 2, top + 2, 0xAAFFFFFF);
+            g.fill(left + 2, bottom - 2, right - 2, bottom, 0xAAFFFFFF);
+            for (int lane = 0; lane < 4; lane++) {
+                float x = laneX(opponent, lane);
+                g.fill((int) x, top + 6, (int) x + 1, bottom - 6, 0x18FFFFFF);
+            }
+            for (int y = top + 30; y < bottom; y += 48) {
+                g.fill(left + 5, y, right - 5, y + 1, 0x16FFFFFF);
+            }
+            float beat = 0.5F + 0.5F * (float) Math.sin(t * 0.012D + side);
+            int glow = (int) (28 + beat * 30);
+            g.fill(left + 3, top + 4, right - 3, top + 6, (glow << 24) | (accent & 0x00FFFFFF));
         }
     }
 
@@ -945,16 +1098,16 @@ public class FnfScreen extends Screen {
                     drawColossus(og, overlay.unitsW(), overlay.unitsH(), tt, 1.0F, true, 0.76F);
                 }, r);
             }
-            drawActorAura(g, this.width * 0.82F, this.height * 0.56F,
-                    this.height * (0.25F + phaseHeat * 0.045F), t, true, fnfPhase);
-            drawColossus(g, this.width, this.height, t, rise, intro < 0.7F, 0.82F);
+            drawActorAura(g, this.width * 0.88F, this.height * 0.57F,
+                    this.height * (0.17F + phaseHeat * 0.025F), t, true, fnfPhase);
+            drawColossus(g, this.width, this.height, t, rise, intro < 0.7F, 0.88F);
         }
 
         if (puppet != null) {
-            int scale = Math.max(4, (int) (this.height * 0.70F / 1.8F));
+            int scale = Math.max(4, (int) (this.height * 0.56F / 1.8F));
             float enter = Mth.clamp((float) ((System.nanoTime() - openedAtNanos) / 1.0E9D / 1.35D), 0.0F, 1.0F);
             enter = enter * enter * (3.0F - 2.0F * enter);
-            int x = (int) (this.width * (0.015F + enter * 0.19F));
+            int x = (int) (this.width * (0.025F + enter * 0.115F));
             int y = (int) (this.height * 0.985F);
             double hitAge = t - lastPlayerHitAt;
             double missAge = t - lastPlayerMissAt;
@@ -1011,7 +1164,7 @@ public class FnfScreen extends Screen {
             puppet.oAttackAnim = puppet.attackAnim;
             puppet.setXRot(pitch);
             puppet.xRotO = pitch;
-            drawActorAura(g, this.width * 0.19F, this.height * 0.58F, this.height * 0.22F, t, false, fnfPhase);
+            drawActorAura(g, this.width * 0.14F, this.height * 0.62F, this.height * 0.16F, t, false, fnfPhase);
             drawLiving(g, puppet, x, y, scale, yaw, roll);
         }
     }
@@ -1041,7 +1194,7 @@ public class FnfScreen extends Screen {
     }
 
     private void drawColossus(GuiGraphics g, float w, float h, double t, float rise, boolean hands, float xFrac) {
-        int scale = Math.max(4, (int) (h * (0.84F + Math.max(0, fnfPhase - 1) * 0.045F) / 11.5F));
+        int scale = Math.max(4, (int) (h * (0.66F + Math.max(0, fnfPhase - 1) * 0.03F) / 11.5F));
         int x = (int) (w * (xFrac + (1.0F - rise) * 0.14F));
         int baseY = (int) (h * 0.98F);
         double oppAge = t - lastOpponentHitAt;
