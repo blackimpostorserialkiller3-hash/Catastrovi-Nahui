@@ -474,13 +474,8 @@ public class FnfScreen extends Screen {
     }
 
     private int playerExpression(double t) {
-        if (lastPlayerMissAt > lastPlayerHitAt && t - lastPlayerMissAt < 620.0D) return 2;
-        if (t - lastPlayerHitAt < 280.0D) return 0;
-        return 1;
-    }
-
-    private int colossusExpression(double t) {
-        if (lastOpponentMissAt > lastOpponentHitAt && t - lastOpponentHitAt < 280.0D) return 0;
+        if ((lastPlayerMissAt > lastPlayerHitAt && t - lastPlayerMissAt < 620.0D) || health < 0.24F) return 2;
+        if (t - lastPlayerHitAt < 280.0D || health > 0.76F) return 0;
         return 1;
     }
 
@@ -711,6 +706,8 @@ public class FnfScreen extends Screen {
                 : (rank().equals("B") ? 0xFFFFD078 : 0xFFFF7777));
         g.fill(left, top, left + panelWidth, top + 3, accent);
         g.drawCenteredString(this.font, "FNF — RESULTS", this.width / 2, top + 17, (alpha << 24) | 0xFFFFFF);
+        drawPixelIcon(g, left + 60, top + 78, 54, true, finalWin ? 2 : 0, reveal);
+        drawPixelIcon(g, left + panelWidth - 60, top + 78, 54, false, finalWin ? 0 : 2, reveal);
         g.pose().pushPose();
         g.pose().translate(this.width / 2.0F, top + 92.0F, 0.0F);
         g.pose().scale(4.0F, 4.0F, 1.0F);
@@ -725,7 +722,7 @@ public class FnfScreen extends Screen {
         String outcome = finalWin ? (rank().equals("S") && misses == 0 ? "PERFECT — SECRET PATH UNLOCKED" : "THE COLOSSUS IS FALLING")
                 : "THE COLOSSUS SURVIVES";
         g.drawCenteredString(this.font, outcome, this.width / 2, rowY + 52, (alpha << 24) | (finalWin ? 0xFFB8C8 : 0xFFFF7777));
-        g.drawCenteredString(this.font, "Returning to the battle...", this.width / 2, top + panelHeight - 24,
+        g.drawCenteredString(this.font, "THE RIFT WILL REMEMBER THIS PERFORMANCE", this.width / 2, top + panelHeight - 24,
                 (alpha << 24) | 0xA79BBF);
     }
 
@@ -818,7 +815,7 @@ public class FnfScreen extends Screen {
         int accent = phaseAccent();
         g.fill(0, 0, this.width, 25, 0x9A05030D);
         g.fill(0, 24, this.width, 26, (0xAA000000) | (accent & 0x00FFFFFF));
-        g.drawString(this.font, "CATastrophes // FINAL SHOWDOWN", 12, 8, 0xFFE9DDFF, false);
+        g.drawString(this.font, "CATASTROPHES // FINAL SHOWDOWN", 12, 8, 0xFFE9DDFF, false);
         String phase = phaseName();
         g.drawCenteredString(this.font, phase, this.width / 2, 8, accent);
         g.drawString(this.font, "RIFT SYNC  " + (fnfPhase <= 0 ? "--" : "PHASE 0" + fnfPhase),
@@ -1184,6 +1181,10 @@ public class FnfScreen extends Screen {
         end(bb);
     }
 
+    private float iconSizeForBar() {
+        return Math.min(31.0F, this.height * 0.045F);
+    }
+
     private void drawHud(GuiGraphics g, double t) {
         int w = this.width;
         int h = this.height;
@@ -1207,10 +1208,10 @@ public class FnfScreen extends Screen {
             int x = x0 + i * barW / 24;
             g.fill(x, barY + 1, x + 1, barY + 11, 0x44303050);
         }
-        float iconXPlayer = Mth.clamp(split + 1.0F, x0 + 16.0F, x1 - 16.0F);
-        float iconXBoss = Mth.clamp(split - 1.0F, x0 + 16.0F, x1 - 16.0F);
+        float iconXPlayer = Mth.clamp(split + iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
+        float iconXBoss = Mth.clamp(split - iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
         int portraitY = barY + 6;
-        float iconSize = Math.min(31.0F, h * 0.045F);
+        float iconSize = iconSizeForBar();
         drawPixelIcon(g, (int) iconXBoss, portraitY, (int) iconSize,
                 true, colossusExpression(t), 0.35F + (1.0F - healthValue) * 0.6F);
         drawPixelIcon(g, (int) iconXPlayer, portraitY, (int) iconSize,
