@@ -455,7 +455,13 @@ public class FnfScreen extends Screen {
         update(t);
         g.fillGradient(0, 0, this.width, this.height, 0xFF0A0614, 0xFF1B0F2B);
         drawBackdrop(g, t);
-        drawPuppets(g, t);
+        try {
+            drawPuppets(g, t);
+        } catch (Throwable e) {
+            closeOverlay(true);
+            colossus = null;
+            puppet = null;
+        }
         drawStrums(g, t);
         drawNotes(g, t);
         drawHud(g, t);

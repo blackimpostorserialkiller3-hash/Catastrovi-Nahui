@@ -10,7 +10,7 @@ public class ClientConfig {
             .define("useSystemUserName", true);
     public static final ForgeConfigSpec.BooleanValue DESKTOP_OVERLAY = B
             .comment("FNF finale: the Colossus climbs out of the game window onto your desktop (transparent click-through window). If false or unsupported, everything stays inside the game window")
-            .define("desktopOverlay", true);
+            .define("desktopOverlay", false);
     public static final ForgeConfigSpec.IntValue FNF_OFFSET_MS = B
             .comment("FNF audio/visual offset in milliseconds (raise if notes feel early, lower if late)")
             .defineInRange("fnfOffsetMs", 0, -500, 500);
