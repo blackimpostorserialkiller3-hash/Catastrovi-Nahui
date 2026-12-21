@@ -104,9 +104,9 @@ public final class Arena {
     }
 
     private void island(BuildQueue q, int cx, int y, int cz, int radius, RandomSource r) {
-        disc(q, cx, y, cz, radius, Blocks.GRASS_BLOCK.defaultBlockState());
-        disc(q, cx, y - 1, cz, radius - 0.5D, Blocks.DIRT.defaultBlockState());
-        disc(q, cx, y - 2, cz, radius - 1.0D, Blocks.DIRT.defaultBlockState());
+        disc(q, cx, y, cz, radius, Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState());
+        disc(q, cx, y - 1, cz, radius - 0.5D, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+        disc(q, cx, y - 2, cz, radius - 1.0D, Blocks.POLISHED_DEEPSLATE.defaultBlockState());
         int depth = (int) (radius * 1.4D);
         for (int d = 1; d <= depth; d++) {
             double rr = (radius - 1.5D) * (1.0D - (double) d / (depth + 1));
@@ -119,8 +119,8 @@ public final class Arena {
             int dx = r.nextInt(radius * 2 + 1) - radius;
             int dz = r.nextInt(radius * 2 + 1) - radius;
             if (dx * dx + dz * dz < (radius - 1) * (radius - 1)) {
-                BlockState deco = r.nextInt(4) == 0 ? Blocks.AZURE_BLUET.defaultBlockState()
-                        : (r.nextInt(3) == 0 ? Blocks.FERN.defaultBlockState() : Blocks.GRASS.defaultBlockState());
+                BlockState deco = r.nextInt(4) == 0 ? Blocks.SOUL_LANTERN.defaultBlockState()
+                        : (r.nextInt(3) == 0 ? Blocks.CHAIN.defaultBlockState() : Blocks.CRYING_OBSIDIAN.defaultBlockState());
                 q.set(new BlockPos(cx + dx, y + 1, cz + dz), deco);
             }
         }
