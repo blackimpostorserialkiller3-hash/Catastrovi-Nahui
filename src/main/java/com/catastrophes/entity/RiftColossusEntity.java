@@ -1,6 +1,7 @@
 package com.catastrophes.entity;
 
 import com.catastrophes.Config;
+import com.catastrophes.battle.BattleManager;
 import com.catastrophes.item.Stability;
 import com.catastrophes.story.StoryManager;
 import javax.annotation.Nullable;
@@ -68,6 +69,15 @@ public class RiftColossusEntity extends Monster {
     private float jaw;
     private float jawO;
     private int screamTicks;
+
+    private boolean battleControlled;
+    private boolean passive;
+    private boolean smashBlocks = true;
+    private float attackScale = 1.0F;
+    private Vec3 hoverCenter;
+    private double hoverRadius = 20.0D;
+    private int beamTicks;
+    private Vec3 beamDir = Vec3.ZERO;
 
     public RiftColossusEntity(EntityType<? extends RiftColossusEntity> type, Level level) {
         super(type, level);
@@ -145,23 +155,100 @@ public class RiftColossusEntity extends Monster {
     private void hover(ServerLevel level, LivingEntity target) {
         this.setNoGravity(true);
         this.getNavigation().stop();
-        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(getX()), Mth.floor(getZ()));
-        double wantY = Math.max(ground, target != null ? target.getY() : ground) + 22.0D;
-        double vy = Mth.clamp((wantY - getY()) * 0.05D, -0.6D, 0.6D);
-        double vx = 0.0D;
-        double vz = 0.0D;
-        if (target != null) {
-            double dx = target.getX() - getX();
-            double dz = target.getZ() - getZ();
-            double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist > 1.0E-3D) {
-                double push = Mth.clamp((dist - 26.0D) * 0.03D, -0.5D, 0.5D);
-                vx = dx / dist * push;
-                vz = dz / dist * push;
+        double wantX;
+        double wantY;
+        double wantZ;
+        if (hoverCenter != null) {
+            double ang = this.tickCount * 0.012D;
+            wantX = hoverCenter.x + Math.cos(ang) * hoverRadius;
+            wantZ = hoverCenter.z + Math.sin(ang) * hoverRadius;
+            wantY = hoverCenter.y;
+        } else {
+            int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(getX()), Mth.floor(getZ()));
+            wantY = Math.max(ground, target != null ? target.getY() : ground) + 22.0D;
+            wantX = getX();
+            wantZ = getZ();
+            if (target != null) {
+                double dx = target.getX() - getX();
+                double dz = target.getZ() - getZ();
+                double dist = Math.sqrt(dx * dx + dz * dz);
+                if (dist > 1.0E-3D) {
+                    double push = Mth.clamp((dist - 26.0D) * 0.6D, -10.0D, 10.0D);
+                    wantX = getX() + dx / dist * push;
+                    wantZ = getZ() + dz / dist * push;
+                }
             }
         }
-        this.setDeltaMovement(this.getDeltaMovement().multiply(0.85D, 0.85D, 0.85D).add(vx * 0.15D, vy * 0.15D, vz * 0.15D));
+        Vec3 want = new Vec3(wantX - getX(), wantY - getY(), wantZ - getZ());
+        double len = want.length();
+        Vec3 desired = len > 1.0E-3D ? want.scale(Math.min(0.5D, len * 0.06D) / len) : Vec3.ZERO;
+        this.setDeltaMovement(this.getDeltaMovement().scale(0.8D).add(desired.scale(0.2D)));
         this.fallDistance = 0.0F;
+    }
+
+    public void setPassive(boolean value) {
+        this.passive = value;
+        if (value) {
+            this.setTarget(null);
+            this.getNavigation().stop();
+        }
+    }
+
+    public boolean isPassive() {
+        return passive;
+    }
+
+    public void setSmashBlocks(boolean value) {
+        this.smashBlocks = value;
+    }
+
+    @Override
+    public void setTarget(@Nullable LivingEntity target) {
+        super.setTarget(passive ? null : target);
+    }
+
+    public void setBattleControlled(boolean value) {
+        this.battleControlled = value;
+    }
+
+    public boolean isBattleControlled() {
+        return battleControlled;
+    }
+
+    public void setAttackScale(float scale) {
+        this.attackScale = scale;
+    }
+
+    public void setHoverCenter(Vec3 center, double radius) {
+        this.hoverCenter = center;
+        this.hoverRadius = radius;
+    }
+
+    public void roar() {
+        scream();
+        this.playSound(SoundEvents.ENDER_DRAGON_GROWL, 10.0F, 0.35F);
+    }
+
+    /** Client-only puppet used by the FNF screen: advances the idle/jaw animation without being in a world. */
+    public void puppetTick(boolean open) {
+        this.tickCount++;
+        formTO = formT;
+        jawO = jaw;
+        float goal = open ? 1.0F : 0.12F + 0.1F * Mth.sin(this.tickCount * 0.17F);
+        jaw += (goal - jaw) * 0.35F;
+    }
+
+    public void setFormNow(int form) {
+        setForm(form);
+        this.formT = this.formTO = form == 1 ? 1.0F : 0.0F;
+    }
+
+    public boolean fromRift() {
+        return fromRift;
+    }
+
+    public void forceFromRift() {
+        this.fromRift = true;
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -221,7 +308,13 @@ public class RiftColossusEntity extends Monster {
     protected void customServerAiStep() {
         super.customServerAiStep();
         ticker++;
-        bossEvent.setProgress(this.getHealth() / this.getMaxHealth());
+        if (passive && this.getForm() == 0) {
+            this.getNavigation().stop();
+            this.setDeltaMovement(0.0D, this.getDeltaMovement().y, 0.0D);
+        }
+        if (!battleControlled) {
+            bossEvent.setProgress(this.getHealth() / this.getMaxHealth());
+        }
         ServerLevel level = (ServerLevel) this.level();
         if (screamTicks > 0) {
             screamTicks--;
@@ -230,19 +323,24 @@ public class RiftColossusEntity extends Monster {
         if (this.entityData.get(SCREAM) != screaming) {
             this.entityData.set(SCREAM, screaming);
         }
-        if (!descending && this.getForm() == 0 && phase() == 3) {
+        if (!battleControlled && !descending && this.getForm() == 0 && phase() == 3) {
             setForm(1);
             this.playSound(SoundEvents.ENDER_DRAGON_GROWL, 10.0F, 0.3F);
             scream();
         }
         if (this.getForm() == 1 && !descending) {
             hover(level, this.getTarget());
+        } else if (this.getNoGravity() && this.getForm() == 0) {
+            this.setNoGravity(false);
         }
         if (descending && this.onGround()) {
             descending = false;
             landingSlam(level);
+            if (fromRift && Config.BATTLE_ENABLED.get()) {
+                BattleManager.begin(level, this);
+            }
         }
-        if (ticker % 8 == 0) {
+        if (ticker % 8 == 0 && this.getForm() == 0 && smashBlocks && !passive) {
             smash(level);
         }
         if (pulseLeft > 0) {
@@ -252,19 +350,65 @@ public class RiftColossusEntity extends Monster {
         if (target == null || descending) {
             return;
         }
-        int phase = phase();
-        if (ticker % (phase == 3 ? 55 : 85) == 0) {
-            volley(level, target, phase == 3 ? 5 : 3);
+        if (attackScale <= 0.0F) {
+            return;
         }
-        if (phase >= 2 && ticker % 240 == 120 && pulseLeft == 0) {
+        int phase = battleControlled ? (this.getForm() == 1 ? 3 : 2) : phase();
+        int volleyEvery = Math.max(8, (int) ((phase == 3 ? 55 : 85) / attackScale));
+        if (ticker % volleyEvery == 0) {
+            volley(level, target, (phase == 3 ? 5 : 3) + (attackScale > 1.5F ? 4 : 0));
+        }
+        if (phase >= 2 && ticker % Math.max(60, (int) (240 / attackScale)) == 120 && pulseLeft == 0) {
             pulseLeft = 60;
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.ENDER_DRAGON_GROWL, SoundSource.HOSTILE, 8.0F, 0.4F);
         }
-        if (phase >= 2 && ticker % 300 == 200) {
+        if (phase >= 2 && ticker % Math.max(80, (int) (300 / attackScale)) == 200) {
             summonRifts(level, target);
         }
-        if (ticker % 140 == 70 && this.distanceToSqr(target) < 400.0D) {
+        if (this.getForm() == 0 && ticker % 140 == 70 && this.distanceToSqr(target) < 400.0D) {
             shockwave(level, 9.0D, 8.0F, 1.4D);
+        }
+        if (this.getForm() == 1) {
+            if (beamTicks == 0 && ticker % Math.max(90, (int) (200 / attackScale)) == 100) {
+                beamTicks = 50;
+                scream();
+                level.playSound(null, getX(), getY(), getZ(), SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 8.0F, 0.5F);
+            }
+            if (beamTicks > 0) {
+                beamTick(level, target);
+            }
+        }
+    }
+
+    private Vec3 eyePos() {
+        return new Vec3(getX(), getY() + (this.getForm() == 1 ? 8.5D : 8.0D), getZ());
+    }
+
+    private void beamTick(ServerLevel level, LivingEntity target) {
+        beamTicks--;
+        Vec3 eye = eyePos();
+        if (beamTicks > 20) {
+            beamDir = target.getEyePosition().subtract(eye).normalize();
+        }
+        boolean firing = beamTicks <= 20;
+        for (int i = 2; i < 70; i += 2) {
+            Vec3 p = eye.add(beamDir.scale(i));
+            level.sendParticles(firing ? ParticleTypes.END_ROD : ParticleTypes.PORTAL, p.x, p.y, p.z, 1, 0.1D, 0.1D, 0.1D, 0.0D);
+        }
+        if (!firing) {
+            return;
+        }
+        AABB box = new AABB(eye, eye.add(beamDir.scale(70.0D))).inflate(2.5D);
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box, x -> x != this && !(x instanceof RiftColossusEntity))) {
+            Vec3 rel = e.position().add(0.0D, e.getBbHeight() / 2.0D, 0.0D).subtract(eye);
+            double along = rel.dot(beamDir);
+            if (along < 0.0D || along > 70.0D) {
+                continue;
+            }
+            double off = rel.subtract(beamDir.scale(along)).length();
+            if (off < 2.2D && e.tickCount % 5 == 0) {
+                e.hurt(level.damageSources().magic(), 7.0F);
+            }
         }
     }
 
@@ -418,7 +562,9 @@ public class RiftColossusEntity extends Monster {
     @Override
     public void startSeenByPlayer(ServerPlayer player) {
         super.startSeenByPlayer(player);
-        bossEvent.addPlayer(player);
+        if (!battleControlled) {
+            bossEvent.addPlayer(player);
+        }
     }
 
     @Override

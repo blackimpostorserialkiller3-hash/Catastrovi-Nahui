@@ -59,5 +59,27 @@ public class Config {
             .comment("Rift Colossus max health")
             .defineInRange("bossHealth", 600.0D, 20.0D, 100000.0D);
 
+    public static final ForgeConfigSpec.BooleanValue BATTLE_ENABLED = B
+            .comment("Use the multi-stage final battle when the Colossus lands (false = old single fight)")
+            .define("battleEnabled", true);
+    public static final ForgeConfigSpec.IntValue ERASE_RADIUS = B
+            .comment("Bad ending: radius in blocks (around the arena) that is really erased")
+            .defineInRange("eraseRadius", 128, 32, 512);
+    public static final ForgeConfigSpec.IntValue JOURNAL_CAP = B
+            .comment("Max number of chunks the rollback journal remembers (disk space: roughly 30-100 KB per chunk)")
+            .defineInRange("rollbackJournalChunks", 3000, 0, 100000);
+    public static final ForgeConfigSpec.BooleanValue JOURNAL_ENABLED = B
+            .comment("Record chunks as they are first loaded so the Hunter can roll the world back to day 0")
+            .define("rollbackJournalEnabled", true);
+    public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> HELPER_ENTITIES = B
+            .comment("Second run after a rollback: these entities fight on the player's side in the last stages (the Evil Hunter is always tried first)")
+            .defineList("helperEntities", java.util.List.of("evilhunter:evil_hunter"), o -> o instanceof String);
+    public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> CAMEO_ENTITIES = B
+            .comment("Entities from other mods that appear as a cinematic spectacle (frozen and harmless) in the Parade of Worlds")
+            .defineList("cameoEntities", java.util.List.of("witherstormmod:wither_storm"), o -> o instanceof String);
+    public static final ForgeConfigSpec.IntValue SURVIVE_SECONDS = B
+            .comment("Good ending: seconds the player has to survive while the Colossus falls apart")
+            .defineInRange("decaySeconds", 300, 30, 3600);
+
     public static final ForgeConfigSpec SPEC = B.build();
 }

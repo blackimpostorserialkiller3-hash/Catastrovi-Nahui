@@ -21,10 +21,13 @@ public class ClientSetup {
                 ctx -> new RiftRenderer<GiantRiftEntity>(ctx, GiantRiftEntity::getRenderSize, 0.0F));
         event.registerEntityRenderer(ModEntities.COLOSSUS.get(), ColossusRenderer::new);
         event.registerEntityRenderer(ModEntities.VISITOR.get(), VisitorRenderer::new);
+        event.registerEntityRenderer(ModEntities.SHADOW_DOUBLE.get(), ShadowDoubleRenderer::new);
+        event.registerEntityRenderer(ModEntities.RIFT_ANCHOR.get(), AnchorRenderer::new);
     }
 
     @SubscribeEvent
     public static void onRegisterLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
         event.registerLayerDefinition(ColossusModel.LAYER, ColossusModel::createBodyLayer);
+        event.registerLayerDefinition(AnchorModel.LAYER, AnchorModel::createBodyLayer);
     }
 }

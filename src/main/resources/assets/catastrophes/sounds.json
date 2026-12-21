@@ -1,0 +1,182 @@
+{
+ "music.rollback": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/rollback",
+    "stream": true
+   }
+  ]
+ },
+ "music.fnf": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/fnf",
+    "stream": true
+   }
+  ]
+ },
+ "music.double": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/double",
+    "stream": true
+   }
+  ]
+ },
+ "music.colossus": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/colossus",
+    "stream": true
+   }
+  ]
+ },
+ "music.worlds": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/worlds",
+    "stream": true
+   }
+  ]
+ },
+ "music.face": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/face",
+    "stream": true
+   }
+  ]
+ },
+ "music.dead_intro": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/dead_intro",
+    "stream": true
+   }
+  ]
+ },
+ "music.dead_loop": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/dead_loop",
+    "stream": true
+   }
+  ]
+ },
+ "music.dead_end": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/dead_end",
+    "stream": true
+   }
+  ]
+ },
+ "music.escape_intro": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/escape_intro",
+    "stream": true
+   }
+  ]
+ },
+ "music.escape_loop": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/escape_loop",
+    "stream": true
+   }
+  ]
+ },
+ "music.escape_end": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/escape_end",
+    "stream": true
+   }
+  ]
+ },
+ "music.quiet_intro": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/quiet_intro",
+    "stream": true
+   }
+  ]
+ },
+ "music.quiet_loop": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/quiet_loop",
+    "stream": true
+   }
+  ]
+ },
+ "music.quiet_end": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/quiet_end",
+    "stream": true
+   }
+  ]
+ },
+ "music.end1_intro": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/end1_intro",
+    "stream": true
+   }
+  ]
+ },
+ "music.end1_loop": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/end1_loop",
+    "stream": true
+   }
+  ]
+ },
+ "music.end2_intro": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/end2_intro",
+    "stream": true
+   }
+  ]
+ },
+ "music.end2_loop": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/end2_loop",
+    "stream": true
+   }
+  ]
+ },
+ "music.end3": {
+  "category": "music",
+  "sounds": [
+   {
+    "name": "catastrophes:music/end3",
+    "stream": true
+   }
+  ]
+ }
+}

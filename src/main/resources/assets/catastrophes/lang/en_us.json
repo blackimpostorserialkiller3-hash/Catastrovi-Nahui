@@ -44,5 +44,10 @@
   "command.catastrophes.giantrift": "Giant rift opened",
   "command.catastrophes.visitor": "A visitor appeared nearby",
   "command.catastrophes.visitor.fail": "Could not find a spot for the visitor, try again",
-  "command.catastrophes.reset": "Story reset"
+  "command.catastrophes.reset": "Story reset",
+  "item.catastrophes.forgotten_slot": "Forgotten Slot",
+  "item.catastrophes.rollback_journal": "Rollback Journal",
+  "item.catastrophes.rollback_journal.tip": "Everything the Hunter remembered about the world that was.",
+  "entity.catastrophes.shadow_double": "Shadow Double",
+  "entity.catastrophes.rift_anchor": "Rift Anchor"
 }

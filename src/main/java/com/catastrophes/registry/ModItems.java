@@ -1,6 +1,7 @@
 package com.catastrophes.registry;
 
 import com.catastrophes.CatastrophesMod;
+import com.catastrophes.item.ForgottenItem;
 import com.catastrophes.item.GlintItem;
 import com.catastrophes.item.SpawnerItem;
 import net.minecraft.world.item.Item;
@@ -34,6 +35,13 @@ public class ModItems {
 
     public static final RegistryObject<Item> GIANT_RIFT_SEED = ITEMS.register("giant_rift_seed",
             () -> new SpawnerItem(SpawnerItem.Kind.GIANT_RIFT, new Item.Properties().stacksTo(4).rarity(Rarity.EPIC)));
+
+    public static final RegistryObject<Item> FORGOTTEN = ITEMS.register("forgotten_slot",
+            () -> new ForgottenItem(new Item.Properties().stacksTo(1).rarity(Rarity.COMMON)));
+
+    public static final RegistryObject<Item> HUNTER_LOG = ITEMS.register("rollback_journal",
+            () -> new GlintItem(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC), true,
+                    "item.catastrophes.rollback_journal.tip"));
 
     public static final RegistryObject<Item> VISITOR_SPAWN_EGG = ITEMS.register("visitor_spawn_egg",
             () -> new ForgeSpawnEggItem(ModEntities.VISITOR, 0xBFE9FF, 0x8A2BE2, new Item.Properties()));

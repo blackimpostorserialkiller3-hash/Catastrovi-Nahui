@@ -1,6 +1,12 @@
 package com.catastrophes.command;
 
 import com.catastrophes.Config;
+import com.catastrophes.battle.BattleManager;
+import com.catastrophes.battle.Stage;
+import com.catastrophes.net.ModNetwork;
+import com.catastrophes.net.Packets;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.SharedSuggestionProvider;
 import com.catastrophes.entity.BlackHoleEntity;
 import com.catastrophes.entity.GiantRiftEntity;
 import com.catastrophes.entity.SmallRiftEntity;
@@ -36,6 +42,19 @@ public class CatastropheCommand {
                         .executes(c -> giantRift(c.getSource())))
                 .then(Commands.literal("visitor")
                         .executes(c -> visitor(c.getSource())))
+                .then(Commands.literal("battle")
+                        .then(Commands.literal("start")
+                                .executes(c -> battleStart(c.getSource(), Stage.COLOSSUS))
+                                .then(Commands.argument("stage", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(stageNames(), b))
+                                        .executes(c -> battleStart(c.getSource(), stage(c.getArgument("stage", String.class))))))
+                        .then(Commands.literal("stage")
+                                .then(Commands.argument("stage", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(stageNames(), b))
+                                        .executes(c -> battleStage(c.getSource(), stage(c.getArgument("stage", String.class))))))
+                        .then(Commands.literal("abort").executes(c -> battleAbort(c.getSource()))))
+                .then(Commands.literal("fnf").executes(c -> fnf(c.getSource())))
+                .then(Commands.literal("restore").executes(c -> restore(c.getSource())))
                 .then(Commands.literal("story")
                         .then(Commands.literal("status").executes(c -> status(c.getSource())))
                         .then(Commands.literal("reset").executes(c -> reset(c.getSource())))
@@ -93,6 +112,58 @@ public class CatastropheCommand {
     private static int startGiant(CommandSourceStack source) {
         ServerLevel level = source.getServer().overworld();
         StoryManager.openGiant(level, StoryData.get(level));
+        return 1;
+    }
+
+    private static java.util.List<String> stageNames() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Stage s : Stage.values()) {
+            out.add(s.name().toLowerCase(java.util.Locale.ROOT));
+        }
+        return out;
+    }
+
+    private static Stage stage(String name) {
+        for (Stage s : Stage.values()) {
+            if (s.name().equalsIgnoreCase(name)) {
+                return s;
+            }
+        }
+        return Stage.COLOSSUS;
+    }
+
+    private static int battleStart(CommandSourceStack source, Stage stage) {
+        ServerLevel level = source.getLevel();
+        Vec3 pos = source.getPosition().add(0.0D, 0.0D, 18.0D);
+        boolean ok = BattleManager.startTest(level, pos, stage);
+        source.sendSuccess(() -> Component.literal(ok ? "Battle started at stage " + stage.name() : "A battle is already running"), true);
+        return ok ? 1 : 0;
+    }
+
+    private static int battleStage(CommandSourceStack source, Stage stage) {
+        if (!BattleManager.isActive()) {
+            source.sendFailure(Component.literal("No battle is running"));
+            return 0;
+        }
+        BattleManager.jumpTo(stage);
+        source.sendSuccess(() -> Component.literal("Jumped to " + stage.name()), true);
+        return 1;
+    }
+
+    private static int battleAbort(CommandSourceStack source) {
+        BattleManager.abort();
+        source.sendSuccess(() -> Component.literal("Battle aborted"), true);
+        return 1;
+    }
+
+    private static int fnf(CommandSourceStack source) throws CommandSyntaxException {
+        ModNetwork.send(source.getPlayerOrException(), new Packets.FnfStart(true));
+        return 1;
+    }
+
+    private static int restore(CommandSourceStack source) {
+        int n = BattleManager.restoreErased(source.getLevel());
+        source.sendSuccess(() -> Component.literal("Restoring " + n + " chunks from the erase snapshots"), true);
         return 1;
     }
 }

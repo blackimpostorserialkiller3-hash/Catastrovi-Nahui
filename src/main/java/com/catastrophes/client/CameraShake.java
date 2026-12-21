@@ -40,6 +40,7 @@ public class CameraShake {
             }
             best = Math.max(best, strength);
         }
+        best = Math.max(best, FxOverlay.shake());
         if (best <= 0.01D) {
             return;
         }

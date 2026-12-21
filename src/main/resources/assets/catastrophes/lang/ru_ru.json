@@ -44,5 +44,10 @@
   "command.catastrophes.giantrift": "Гигантский разлом открыт",
   "command.catastrophes.visitor": "Гость появился рядом",
   "command.catastrophes.visitor.fail": "Не удалось найти место для гостя, попробуй ещё раз",
-  "command.catastrophes.reset": "Сюжет сброшен"
+  "command.catastrophes.reset": "Сюжет сброшен",
+  "item.catastrophes.forgotten_slot": "Забытая ячейка",
+  "item.catastrophes.rollback_journal": "Журнал отката",
+  "item.catastrophes.rollback_journal.tip": "Всё, что Охотник помнил о мире, которого больше нет.",
+  "entity.catastrophes.shadow_double": "Теневой двойник",
+  "entity.catastrophes.rift_anchor": "Якорь разлома"
 }

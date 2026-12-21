@@ -180,6 +180,19 @@ for name, rect in tent.items():
         return (150 + (x * 7) % 40, 90 + (y * 11) % 40, 255, 255)
     fill(gp, rect, pg)
 
+# rift anchor crystal (64x32)
+ab = Image.new("RGBA", (64, 32), (0, 0, 0, 0))
+ag = Image.new("RGBA", (64, 32), (0, 0, 0, 0))
+abp, agp = ab.load(), ag.load()
+for name, rect in faces(0, 0, 6, 10, 6).items():
+    fill(abp, rect, lambda x, y, fw, fh: noise((236, 150, 255, 255), 14))
+    fill(agp, rect, lambda x, y, fw, fh: (255, 190, 255, 255) if (x + y) % 3 else (255, 255, 255, 255))
+for name, rect in faces(0, 16, 10, 2, 10).items():
+    fill(abp, rect, lambda x, y, fw, fh: noise((40, 20, 90, 255), 8))
+    fill(agp, rect, lambda x, y, fw, fh: (150, 90, 255, 255) if (x + y) % 2 else None)
+ab.save(os.path.join(ENT, "rift_anchor.png"))
+ag.save(os.path.join(ENT, "rift_anchor_glow.png"))
+
 base.save(os.path.join(ENT, "rift_colossus.png"))
 glow.save(os.path.join(ENT, "rift_colossus_glow.png"))
 print("ok", base.size)

@@ -4,7 +4,9 @@ import com.catastrophes.CatastrophesMod;
 import com.catastrophes.entity.BlackHoleEntity;
 import com.catastrophes.entity.FlyingBlockEntity;
 import com.catastrophes.entity.GiantRiftEntity;
+import com.catastrophes.entity.RiftAnchorEntity;
 import com.catastrophes.entity.RiftColossusEntity;
+import com.catastrophes.entity.ShadowDoubleEntity;
 import com.catastrophes.entity.SmallRiftEntity;
 import com.catastrophes.entity.VisitorEntity;
 import net.minecraft.world.entity.EntityType;
@@ -48,8 +50,20 @@ public class ModEntities {
                     .sized(0.6F, 1.8F).clientTrackingRange(10)
                     .build("visitor"));
 
+    public static final RegistryObject<EntityType<ShadowDoubleEntity>> SHADOW_DOUBLE = ENTITIES.register("shadow_double",
+            () -> EntityType.Builder.<ShadowDoubleEntity>of(ShadowDoubleEntity::new, MobCategory.MONSTER)
+                    .sized(0.6F, 1.8F).fireImmune().clientTrackingRange(16)
+                    .build("shadow_double"));
+
+    public static final RegistryObject<EntityType<RiftAnchorEntity>> RIFT_ANCHOR = ENTITIES.register("rift_anchor",
+            () -> EntityType.Builder.<RiftAnchorEntity>of(RiftAnchorEntity::new, MobCategory.MONSTER)
+                    .sized(1.8F, 3.6F).fireImmune().clientTrackingRange(24)
+                    .build("rift_anchor"));
+
     public static void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(COLOSSUS.get(), RiftColossusEntity.createAttributes().build());
         event.put(VISITOR.get(), VisitorEntity.createAttributes().build());
+        event.put(SHADOW_DOUBLE.get(), ShadowDoubleEntity.createAttributes().build());
+        event.put(RIFT_ANCHOR.get(), RiftAnchorEntity.createAttributes().build());
     }
 }
