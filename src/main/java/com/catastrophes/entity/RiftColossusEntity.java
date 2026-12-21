@@ -70,6 +70,8 @@ public class RiftColossusEntity extends Monster {
             SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> ANIMATION_DURATION =
             SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> BATTLE_VISUAL_STAGE =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
 
     public static final int ANIM_NONE = 0;
     public static final int ANIM_INTRO = 1;
@@ -80,6 +82,15 @@ public class RiftColossusEntity extends Monster {
     public static final int ANIM_COLLAPSE = 6;
     public static final int ANIM_CAST = 7;
     public static final int ANIM_RIFT_NOVA = 8;
+    public static final int ANIM_MIRROR = 9;
+    public static final int ANIM_WORLD_FEAST = 10;
+    public static final int ANIM_PURSUIT = 11;
+    public static final int ANIM_FACE_REVEAL = 12;
+    public static final int ANIM_SOUL_CALL = 13;
+    public static final int ANIM_REST = 14;
+    public static final int ANIM_APOCALYPSE = 15;
+    public static final int ANIM_HEARTBEAT = 16;
+    public static final int ANIM_OBLIVION = 17;
 
     private int formCache;
     private float formT;
@@ -91,6 +102,8 @@ public class RiftColossusEntity extends Monster {
     private int slamTicks;
     private int puppetSingTicks;
     private int puppetActionLane = -1;
+    /** Local FNF portrait mood: 0=dominant, 1=neutral, 2=defeated. */
+    private int puppetMood = 1;
 
     private boolean battleControlled;
     private boolean passive;
@@ -121,6 +134,7 @@ public class RiftColossusEntity extends Monster {
         this.entityData.define(ANIMATION, ANIM_NONE);
         this.entityData.define(ANIMATION_TICKS, 0);
         this.entityData.define(ANIMATION_DURATION, 1);
+        this.entityData.define(BATTLE_VISUAL_STAGE, -1);
     }
 
     public int getForm() {
@@ -129,6 +143,24 @@ public class RiftColossusEntity extends Monster {
 
     public int getBattlePhase() {
         return Mth.clamp(this.entityData.get(BATTLE_PHASE), 1, 3);
+    }
+
+    public int getBattleVisualStage() {
+        return this.entityData.get(BATTLE_VISUAL_STAGE);
+    }
+
+    public void setBattleVisualStage(int stage) {
+        if (!this.level().isClientSide) {
+            this.entityData.set(BATTLE_VISUAL_STAGE, Mth.clamp(stage, -1, 14));
+        }
+    }
+
+    public int getPuppetMood() {
+        return puppetMood;
+    }
+
+    public void setPuppetMood(int mood) {
+        puppetMood = Mth.clamp(mood, 0, 2);
     }
 
     public void setBattlePhase(int phase) {
@@ -312,7 +344,9 @@ public class RiftColossusEntity extends Monster {
             }
         }
         jawO = jaw;
-        float goal = open ? 1.0F : 0.12F + 0.1F * Mth.sin(this.tickCount * 0.17F);
+        float idleJaw = 0.12F + 0.1F * Mth.sin(this.tickCount * 0.17F);
+        float moodJaw = puppetMood == 0 ? 0.42F : (puppetMood == 2 ? 0.02F : idleJaw);
+        float goal = open ? 1.0F : moodJaw;
         jaw += (goal - jaw) * 0.35F;
     }
 

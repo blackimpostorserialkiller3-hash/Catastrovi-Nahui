@@ -482,6 +482,62 @@ public class FnfScreen extends Screen {
         return 1;
     }
 
+    /** Draw a live Minecraft model in a framed 3D portrait, restoring its battle pose afterwards. */
+    private void drawModelPortrait(GuiGraphics g, LivingEntity entity, int centerX, int centerY,
+                                   int size, boolean boss, int expression, float reveal, double clock) {
+        if (entity == null) {
+            drawPixelIcon(g, centerX, centerY, size, boss, expression, reveal);
+            return;
+        }
+        int half = size / 2;
+        int border = boss ? 0xFFB56CFF : 0xFF62E9FF;
+        int panelTop = boss ? 0xFF160B27 : 0xFF071824;
+        int panelBottom = boss ? 0xFF29113E : 0xFF0B3040;
+        g.fill(centerX - half - 4, centerY - half - 4, centerX + half + 4, centerY + half + 4, 0xFF02030A);
+        g.fill(centerX - half - 2, centerY - half - 2, centerX + half + 2, centerY + half + 2, border);
+        g.fillGradient(centerX - half, centerY - half, centerX + half, centerY + half, panelTop, panelBottom);
+        float pulse = 0.5F + 0.5F * (float) Math.sin(clock * 0.006D + (boss ? 0.0D : Math.PI));
+        int shine = (int) ((35.0F + pulse * 65.0F) * reveal);
+        g.fill(centerX - half + 2, centerY - half + 2, centerX + half - 2, centerY - half + 4,
+                (shine << 24) | 0x00FFFFFF);
+        float oldBody = entity.yBodyRot, oldBodyO = entity.yBodyRotO;
+        float oldYaw = entity.getYRot(), oldYawO = entity.yRotO;
+        float oldHead = entity.yHeadRot, oldHeadO = entity.yHeadRotO;
+        float oldPitch = entity.getXRot(), oldPitchO = entity.xRotO;
+        float oldAttack = entity.attackAnim, oldOAttack = entity.oAttackAnim;
+        int oldHurt = entity.hurtTime;
+        int oldMood = entity instanceof RiftColossusEntity c ? c.getPuppetMood() : 1;
+        try {
+            float yaw = (boss ? 202.0F : 158.0F) + (float) Math.sin(clock * 0.0018D) * 2.8F;
+            float tilt = expression == 0 ? -0.10F : (expression == 2 ? 0.20F : 0.0F);
+            entity.yBodyRot = yaw; entity.yBodyRotO = yaw;
+            entity.setYRot(yaw); entity.yRotO = yaw;
+            entity.yHeadRot = yaw; entity.yHeadRotO = yaw;
+            entity.setXRot(tilt); entity.xRotO = tilt;
+            if (entity instanceof RiftColossusEntity c) c.setPuppetMood(expression);
+            else {
+                entity.attackAnim = expression == 0 ? 0.38F : 0.0F;
+                entity.oAttackAnim = entity.attackAnim;
+                entity.hurtTime = expression == 2 ? 6 : 0;
+            }
+            Quaternionf pose = new Quaternionf().rotateZ((float) Math.PI)
+                    .rotateZ((float) Math.sin(clock * 0.003D) * 0.035F);
+            int modelScale = boss ? Math.max(2, (int) (size * 0.085F)) : Math.max(10, (int) (size * 0.94F));
+            InventoryScreen.renderEntityInInventory(g, centerX, centerY + half - 1, modelScale, pose, null, entity);
+        } finally {
+            entity.yBodyRot = oldBody; entity.yBodyRotO = oldBodyO;
+            entity.setYRot(oldYaw); entity.yRotO = oldYawO;
+            entity.yHeadRot = oldHead; entity.yHeadRotO = oldHeadO;
+            entity.setXRot(oldPitch); entity.xRotO = oldPitchO;
+            entity.attackAnim = oldAttack; entity.oAttackAnim = oldOAttack; entity.hurtTime = oldHurt;
+            if (entity instanceof RiftColossusEntity c) c.setPuppetMood(oldMood);
+        }
+        int edge = ((int) (150.0F + pulse * 75.0F) << 24) | (border & 0x00FFFFFF);
+        g.fill(centerX - half, centerY + half - 2, centerX + half, centerY + half, edge);
+        g.fill(centerX - half, centerY - half, centerX - half + 2, centerY + half, edge);
+        g.fill(centerX + half - 2, centerY - half, centerX + half, centerY + half, edge);
+    }
+
     private int accuracyPercent() {
         return judged <= 0 ? 0 : Mth.clamp((int) Math.round(accuracyPoints / judged * 100.0D), 0, 100);
     }
@@ -501,6 +557,10 @@ public class FnfScreen extends Screen {
         finished = true;
         finalWin = win;
         finishedAt = System.nanoTime();
+        if (colossus != null) {
+            colossus.setPuppetMood(win ? 2 : 0);
+            colossus.setForm(1);
+        }
         if (song != null) {
             Minecraft.getInstance().getSoundManager().stop(song);
         }
@@ -628,7 +688,7 @@ public class FnfScreen extends Screen {
 
     private float laneX(boolean opp, int lane) {
         float s = laneSize() * 1.18F;
-        float center = this.width * (opp ? 0.3F : 0.72F);
+        float center = this.width * (opp ? 0.70F : 0.30F);
         return center + (lane - 1.5F) * s;
     }
 
@@ -709,8 +769,14 @@ public class FnfScreen extends Screen {
                 : (rank().equals("B") ? 0xFFFFD078 : 0xFFFF7777));
         g.fill(left, top, left + panelWidth, top + 3, accent);
         g.drawCenteredString(this.font, "FNF — RESULTS", this.width / 2, top + 17, (alpha << 24) | 0xFFFFFF);
-        drawPixelIcon(g, left + 60, top + 78, 54, true, finalWin ? 2 : 0, reveal);
-        drawPixelIcon(g, left + panelWidth - 60, top + 78, 54, false, finalWin ? 0 : 2, reveal);
+        float portraitSlide = (1.0F - reveal) * 52.0F;
+        drawModelPortrait(g, puppet, (int) (left + 76 - portraitSlide), top + 82, 58,
+                false, finalWin ? 0 : 2, reveal, elapsed);
+        drawModelPortrait(g, colossus, (int) (left + panelWidth - 76 + portraitSlide), top + 82, 58,
+                true, finalWin ? 2 : 0, reveal, elapsed);
+        String verdict = finalWin ? "PLAYER VICTORY" : "COLOSSUS VICTORY";
+        g.drawCenteredString(this.font, verdict, this.width / 2, top + 48,
+                (alpha << 24) | (finalWin ? 0xFF8DEBFF : 0xFFFF718A));
         g.pose().pushPose();
         g.pose().translate(this.width / 2.0F, top + 92.0F, 0.0F);
         g.pose().scale(4.0F, 4.0F, 1.0F);
@@ -821,9 +887,10 @@ public class FnfScreen extends Screen {
         g.drawString(this.font, "CATASTROPHES // FINAL SHOWDOWN", 12, 8, 0xFFE9DDFF, false);
         String phase = phaseName();
         g.drawCenteredString(this.font, phase, this.width / 2, 8, accent);
-        g.drawString(this.font, "THE COLOSSUS  //  VOCALS", 22, 34, 0xFFD2B6FF);
         String playerLabel = "PLAYER  //  VOCALS";
-        g.drawString(this.font, playerLabel, this.width - this.font.width(playerLabel) - 22, 34, 0xFF9DEEFF);
+        g.drawString(this.font, playerLabel, 22, 34, 0xFF9DEEFF);
+        String bossLabel = "THE COLOSSUS  //  VOCALS";
+        g.drawString(this.font, bossLabel, this.width - this.font.width(bossLabel) - 22, 34, 0xFFD2B6FF);
         g.drawString(this.font, "RIFT SYNC  " + (fnfPhase <= 0 ? "--" : "PHASE 0" + fnfPhase),
                 this.width - this.font.width("RIFT SYNC  PHASE 03") - 12, 8, 0xFFB7C5D8, false);
     }
@@ -872,20 +939,23 @@ public class FnfScreen extends Screen {
             if (overlay != null && overlay.isOpen()) {
                 final double tt = t;
                 final float r = rise;
-                overlay.frame(og -> drawColossus(og, overlay.unitsW(), overlay.unitsH(), tt, 1.0F, true, 0.5F), r);
-            } else {
-                drawActorAura(g, this.width * 0.15F, this.height * 0.56F, this.height * (0.23F + phaseHeat * 0.035F),
-                        t, true, fnfPhase);
-                drawColossus(g, this.width, this.height, t, rise, intro < 0.7F, 0.15F);
+                overlay.frame(og -> {
+                    drawActorAura(og, overlay.unitsW() * 0.76F, overlay.unitsH() * 0.55F,
+                            overlay.unitsH() * 0.22F, tt, true, fnfPhase);
+                    drawColossus(og, overlay.unitsW(), overlay.unitsH(), tt, 1.0F, true, 0.76F);
+                }, r);
             }
+            drawActorAura(g, this.width * 0.82F, this.height * 0.56F,
+                    this.height * (0.25F + phaseHeat * 0.045F), t, true, fnfPhase);
+            drawColossus(g, this.width, this.height, t, rise, intro < 0.7F, 0.82F);
         }
 
         if (puppet != null) {
-            int scale = Math.max(4, (int) (this.height * 0.46F / 1.8F));
-            float enter = Mth.clamp((float) ((System.nanoTime() - openedAtNanos) / 1.0E9D / 1.15D), 0.0F, 1.0F);
+            int scale = Math.max(4, (int) (this.height * 0.70F / 1.8F));
+            float enter = Mth.clamp((float) ((System.nanoTime() - openedAtNanos) / 1.0E9D / 1.35D), 0.0F, 1.0F);
             enter = enter * enter * (3.0F - 2.0F * enter);
-            int x = (int) (this.width * (1.07F - enter * 0.16F));
-            int y = (int) (this.height * 0.955F);
+            int x = (int) (this.width * (0.015F + enter * 0.19F));
+            int y = (int) (this.height * 0.985F);
             double hitAge = t - lastPlayerHitAt;
             double missAge = t - lastPlayerMissAt;
             float sing = hitAge >= 0.0D && hitAge < 300.0D
@@ -894,7 +964,7 @@ public class FnfScreen extends Screen {
                     ? (float) Math.sin(Math.PI * Mth.clamp((float) (missAge / 620.0D), 0.0F, 1.0F)) : 0.0F;
             float bob = idle * 2.8F + (float) Math.sin(t * 0.013D) * 1.2F;
             y -= (int) (bob + sing * 18.0F - hurt * 10.0F);
-            float yaw = 198.0F + (float) Math.sin(t * 0.0017D) * 4.0F;
+            float yaw = 158.0F + (float) Math.sin(t * 0.0017D) * 3.0F;
             float roll = (float) Math.sin(t * 0.0021D) * 0.018F;
             float pitch = 0.0F;
             puppet.setPose(Pose.STANDING);
@@ -941,7 +1011,7 @@ public class FnfScreen extends Screen {
             puppet.oAttackAnim = puppet.attackAnim;
             puppet.setXRot(pitch);
             puppet.xRotO = pitch;
-            drawActorAura(g, this.width * 0.86F, this.height * 0.58F, this.height * 0.19F, t, false, fnfPhase);
+            drawActorAura(g, this.width * 0.19F, this.height * 0.58F, this.height * 0.22F, t, false, fnfPhase);
             drawLiving(g, puppet, x, y, scale, yaw, roll);
         }
     }
@@ -971,8 +1041,8 @@ public class FnfScreen extends Screen {
     }
 
     private void drawColossus(GuiGraphics g, float w, float h, double t, float rise, boolean hands, float xFrac) {
-        int scale = Math.max(4, (int) (h * (0.70F + Math.max(0, fnfPhase - 1) * 0.035F) / 11.5F));
-        int x = (int) (w * xFrac);
+        int scale = Math.max(4, (int) (h * (0.84F + Math.max(0, fnfPhase - 1) * 0.045F) / 11.5F));
+        int x = (int) (w * (xFrac + (1.0F - rise) * 0.14F));
         int baseY = (int) (h * 0.98F);
         double oppAge = t - lastOpponentHitAt;
         double missAge = t - lastOpponentMissAt;
@@ -985,7 +1055,7 @@ public class FnfScreen extends Screen {
         float lunge = sing * (fnfPhase == 3 ? 38.0F : 24.0F);
         int y = baseY + (int) ((1.0F - rise) * h * 0.9F + idle * 2.5F - lunge + recoil * 12.0F);
         float roll = idle * 0.022F + (float) Math.sin(t * 0.009D) * 0.01F;
-        float yaw = 158.0F - 22.0F * sing;
+        float yaw = 202.0F + 22.0F * sing;
         if (oppAge >= 0.0D && oppAge < 280.0D) {
             if (opponentActionLane == 0) roll += 0.18F * sing;
             if (opponentActionLane == 3) roll -= 0.18F * sing;
@@ -1218,10 +1288,10 @@ public class FnfScreen extends Screen {
         float iconXBoss = Mth.clamp(split - iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
         int portraitY = barY + 6;
         float iconSize = iconSizeForBar();
-        drawPixelIcon(g, (int) iconXBoss, portraitY, (int) iconSize,
-                true, colossusExpression(t), 0.35F + (1.0F - healthValue) * 0.6F);
-        drawPixelIcon(g, (int) iconXPlayer, portraitY, (int) iconSize,
-                false, playerExpression(t), 0.35F + healthValue * 0.6F);
+        drawModelPortrait(g, colossus, (int) iconXBoss, portraitY, (int) iconSize,
+                true, colossusExpression(t), 0.35F + (1.0F - healthValue) * 0.6F, t);
+        drawModelPortrait(g, puppet, (int) iconXPlayer, portraitY, (int) iconSize,
+                false, playerExpression(t), 0.35F + healthValue * 0.6F, t);
         g.fill(0, h - 4, (int) (w * Mth.clamp(t / Math.max(1.0D, chart.endTime), 0.0D, 1.0D)),
                 h, (0xCC000000) | (accent & 0x00FFFFFF));
 
@@ -1269,9 +1339,8 @@ public class FnfScreen extends Screen {
     }
 
     private int colossusExpression(double t) {
-        if (t - lastOpponentHitAt < 280.0D) return 0;
-        if (health < 0.28F) return 0;
-        if (health > 0.76F) return 2;
+        if (health < 0.24F) return 0;
+        if (health > 0.76F || t - lastOpponentMissAt < 560.0D) return 2;
         return 1;
     }
 }

@@ -164,6 +164,8 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         float animationProgress = entity.getAnimationProgress(partial);
         float pulse = Mth.sin(animationProgress * Mth.PI);
         float phaseHeat = (entity.getBattlePhase() - 1) * 0.055F;
+        int stage = entity.getBattleVisualStage();
+        float stageBeat = Mth.sin(ageInTicks * (stage == 8 ? 0.62F : 0.21F));
         float vocal = entity.getPuppetSingAmount(partial);
         int vocalLane = entity.getPuppetActionLane();
         float vocalBeat = Mth.sin(ageInTicks * 0.52F) * vocal;
@@ -187,11 +189,37 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
             torso.yScale *= 1.0F - animationProgress * 0.32F;
             torso.zScale *= 1.0F - animationProgress * 0.22F;
         }
+        switch (stage) {
+            case 1 -> torso.yRot += stageBeat * 0.12F;
+            case 3 -> torso.xRot -= 0.16F + Math.max(0.0F, stageBeat) * 0.035F;
+            case 6 -> { torso.xRot += 0.10F; torso.y += 1.2F; }
+            case 7 -> torso.xRot -= 0.12F + Math.max(0.0F, stageBeat) * 0.04F;
+            case 8 -> torso.xRot += stageBeat * 0.055F;
+            case 9 -> torso.xRot -= 0.18F + Math.abs(stageBeat) * 0.04F;
+            default -> { }
+        }
+        switch (animation) {
+            case RiftColossusEntity.ANIM_MIRROR -> torso.xRot += pulse * 0.22F;
+            case RiftColossusEntity.ANIM_WORLD_FEAST -> torso.y += pulse * 2.0F;
+            case RiftColossusEntity.ANIM_PURSUIT -> torso.xRot -= pulse * 0.34F;
+            case RiftColossusEntity.ANIM_FACE_REVEAL -> torso.xRot -= pulse * 0.12F;
+            case RiftColossusEntity.ANIM_SOUL_CALL -> torso.y -= pulse * 2.8F;
+            case RiftColossusEntity.ANIM_REST -> torso.xRot += pulse * 0.08F;
+            case RiftColossusEntity.ANIM_APOCALYPSE -> torso.xRot -= pulse * 0.28F;
+            case RiftColossusEntity.ANIM_HEARTBEAT -> torso.yScale *= 1.0F + pulse * 0.16F;
+            case RiftColossusEntity.ANIM_OBLIVION -> torso.xRot -= pulse * 0.4F;
+            default -> { }
+        }
         core.yRot = ageInTicks * (0.08F + phaseHeat * 0.8F);
         float corePulse = 1.0F + Mth.sin(ageInTicks * (0.18F + phaseHeat)) * (0.08F + phaseHeat);
         if (animation == RiftColossusEntity.ANIM_RIFT_NOVA) {
             corePulse += pulse * 0.35F;
         }
+        if (stage == 7) corePulse += 0.16F + Math.max(0.0F, stageBeat) * 0.12F;
+        else if (stage == 8) corePulse += 0.20F + Math.abs(stageBeat) * 0.34F;
+        else if (stage == 9) corePulse += 0.18F + Math.abs(stageBeat) * 0.26F;
+        if (animation == RiftColossusEntity.ANIM_HEARTBEAT) corePulse += pulse * 0.72F;
+        else if (animation == RiftColossusEntity.ANIM_OBLIVION) corePulse += pulse * 0.48F;
         core.xScale = core.yScale = core.zScale = corePulse;
         for (int side = 0; side < 2; side++) {
             plates[side].zRot = (side == 0 ? 1.0F : -1.0F) * (0.3F + Mth.sin(ageInTicks * 0.07F + side) * 0.035F);
@@ -215,16 +243,19 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         orbit.yScale = orbitScale;
         orbit.zScale = orbitScale;
         orbit.y = torso.y;
-        orbit.yRot = ageInTicks * (0.04F + phaseHeat * 0.9F);
+        float orbitSpeed = stage == 2 ? 0.14F : (stage == 8 ? 0.16F : (stage == 9 ? 0.12F : 0.04F));
+        orbit.yRot = ageInTicks * (orbitSpeed + phaseHeat * 0.9F);
+        if (animation == RiftColossusEntity.ANIM_WORLD_FEAST || animation == RiftColossusEntity.ANIM_OBLIVION) orbit.yRot += pulse * 0.65F;
         for (int i = 0; i < SHARDS; i++) {
-            float shardPhase = ageInTicks * (0.055F + phaseHeat) + i * 1.047F;
+            float shardPhase = ageInTicks * (stage == 2 || stage == 8 ? 0.14F + phaseHeat : 0.055F + phaseHeat) + i * 1.047F;
             shards[i].xRot = Mth.sin(shardPhase) * 0.25F;
             shards[i].zRot = Mth.cos(shardPhase * 0.8F) * 0.25F;
-            if (animation == RiftColossusEntity.ANIM_PHASE_SHIFT) {
-                shards[i].xScale = shards[i].yScale = shards[i].zScale = 1.0F + pulse * 0.8F;
-            } else {
-                shards[i].xScale = shards[i].yScale = shards[i].zScale = 1.0F;
+            float shardBurst = animation == RiftColossusEntity.ANIM_WORLD_FEAST
+                    ? pulse : (stage == 2 ? 0.12F + Math.max(0.0F, stageBeat) * 0.12F : 0.0F);
+            if (animation == RiftColossusEntity.ANIM_PHASE_SHIFT || animation == RiftColossusEntity.ANIM_OBLIVION) {
+                shardBurst = Math.max(shardBurst, pulse * 0.8F);
             }
+            shards[i].xScale = shards[i].yScale = shards[i].zScale = 1.0F + shardBurst;
         }
 
         head.y = Mth.lerp(t, -10.0F, -5.0F) - bob * 0.9F;
@@ -244,6 +275,20 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         } else if (animation == RiftColossusEntity.ANIM_COLLAPSE) {
             head.xRot += animationProgress * 0.9F;
         }
+        switch (stage) {
+            case 1 -> head.yRot += stageBeat * 0.22F;
+            case 4 -> head.xRot -= 0.24F + Math.max(0.0F, stageBeat) * 0.07F;
+            case 5 -> { head.xRot += 0.10F; head.yRot += stageBeat * 0.13F; }
+            case 6 -> head.xRot += 0.28F;
+            case 9 -> head.xRot -= 0.22F + Math.abs(stageBeat) * 0.09F;
+            default -> { }
+        }
+        if (animation == RiftColossusEntity.ANIM_FACE_REVEAL) head.xRot -= pulse * 0.62F;
+        else if (animation == RiftColossusEntity.ANIM_SOUL_CALL) head.xRot -= pulse * 0.24F;
+        else if (animation == RiftColossusEntity.ANIM_OBLIVION) {
+            head.xRot -= pulse * 0.78F;
+            head.yRot += stageBeat * 0.18F;
+        }
         float spikeLen = Mth.lerp(t, 0.6F, 1.0F);
         float spikeWidth = Mth.lerp(t, 0.8F, 1.0F);
         for (int i = 0; i < SPIKES; i++) {
@@ -253,10 +298,17 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         }
         float open = entity.getJawAmount(partial);
         if (animation == RiftColossusEntity.ANIM_ROAR || animation == RiftColossusEntity.ANIM_BEAM
-                || animation == RiftColossusEntity.ANIM_RIFT_NOVA) {
+                || animation == RiftColossusEntity.ANIM_RIFT_NOVA || animation == RiftColossusEntity.ANIM_OBLIVION) {
             open = Math.max(open, pulse * 0.95F);
         }
         open = Math.max(open, vocal * (0.82F + 0.18F * Mth.sin(ageInTicks * 0.48F)));
+        if (stage == 4 || stage == 9) open = Math.max(open, 0.28F + Math.max(0.0F, stageBeat) * 0.22F);
+        else if (stage == 5) open = Math.max(open, 0.18F + Math.max(0.0F, stageBeat) * 0.08F);
+        if (entity.getPuppetMood() == 0) open = Math.max(open, 0.38F);
+        else if (entity.getPuppetMood() == 2) open = Math.min(open, 0.12F);
+        if (animation == RiftColossusEntity.ANIM_FACE_REVEAL || animation == RiftColossusEntity.ANIM_SOUL_CALL) {
+            open = Math.max(open, pulse * 0.92F);
+        }
         jaw.y = 4.0F + open * 2.5F;
         jaw.xRot = open * Mth.lerp(t, 0.5F, 0.7F);
 
@@ -269,6 +321,17 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
             rootPart.z = Mth.lerp(t, 3.5F, 0.0F);
             rootPart.zRot = sign * Mth.lerp(t, 1.9F + Mth.sin(ageInTicks * 0.07F + side) * 0.12F, 0.22F);
             rootPart.xRot = Mth.sin(ageInTicks * 0.05F + side * 2.0F) * 0.1F;
+            switch (stage) {
+                case 1 -> rootPart.zRot -= sign * (0.20F + Math.max(0.0F, stageBeat) * 0.08F);
+                case 2 -> { rootPart.zRot += sign * (0.25F + stageBeat * 0.08F); rootPart.xRot -= 0.18F; }
+                case 3 -> { rootPart.zRot += sign * 0.18F; rootPart.xRot -= 0.42F; }
+                case 5 -> rootPart.zRot += sign * (0.30F + stageBeat * 0.08F);
+                case 6 -> rootPart.xRot += 0.18F;
+                case 7 -> { rootPart.zRot -= sign * 0.34F; rootPart.xRot -= 0.28F; }
+                case 8 -> rootPart.zRot += sign * (0.18F + Math.abs(stageBeat) * 0.16F);
+                case 9 -> { rootPart.zRot -= sign * 0.52F; rootPart.xRot -= 0.20F; }
+                default -> { }
+            }
             if (vocal > 0.0F) {
                 float reach = (0.30F + Math.abs(vocalBeat) * 0.44F) * vocal;
                 if (vocalLane == 0) {
@@ -297,6 +360,19 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
                 rootPart.zRot += sign * pulse * 0.4F;
             } else if (animation == RiftColossusEntity.ANIM_COLLAPSE) {
                 rootPart.xRot += animationProgress * 0.75F;
+            } else if (animation == RiftColossusEntity.ANIM_MIRROR) {
+                rootPart.zRot -= sign * pulse * 0.48F; rootPart.xRot -= pulse * 0.22F;
+            } else if (animation == RiftColossusEntity.ANIM_WORLD_FEAST) {
+                rootPart.zRot -= sign * pulse * 0.62F; rootPart.xRot -= pulse * 0.38F;
+            } else if (animation == RiftColossusEntity.ANIM_PURSUIT) {
+                rootPart.xRot -= pulse * 0.66F; rootPart.zRot += sign * pulse * 0.18F;
+            } else if (animation == RiftColossusEntity.ANIM_SOUL_CALL
+                    || animation == RiftColossusEntity.ANIM_APOCALYPSE) {
+                rootPart.zRot += sign * pulse * 0.48F; rootPart.xRot -= pulse * 0.32F;
+            } else if (animation == RiftColossusEntity.ANIM_HEARTBEAT) {
+                rootPart.zRot += sign * pulse * 0.24F;
+            } else if (animation == RiftColossusEntity.ANIM_OBLIVION) {
+                rootPart.zRot -= sign * pulse * 0.70F; rootPart.xRot -= pulse * 0.42F;
             }
             rootPart.xScale = armScale;
             rootPart.yScale = armScale;
@@ -310,10 +386,21 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
                     seg.xRot += wave;
                     seg.zRot += sign * vocal * (0.035F + Math.abs(vocalBeat) * 0.045F);
                 }
+                if (stage == 3 || stage == 5 || stage == 9) {
+                    float waveSpeed = stage == 3 ? 0.20F : 0.13F;
+                    float waveAmp = stage == 9 ? 0.22F : 0.14F;
+                    seg.xRot += Mth.sin(ageInTicks * waveSpeed - i * 0.66F + side) * waveAmp;
+                    seg.zRot += sign * Mth.cos(ageInTicks * waveSpeed - i * 0.52F) * waveAmp * 0.42F;
+                }
                 if (animation == RiftColossusEntity.ANIM_SLAM) {
                     seg.xRot -= pulse * (0.14F + i * 0.008F);
                 } else if (animation == RiftColossusEntity.ANIM_COLLAPSE) {
                     seg.xRot += animationProgress * 0.08F;
+                } else if (animation == RiftColossusEntity.ANIM_PURSUIT) {
+                    seg.xRot -= pulse * (0.08F + i * 0.014F);
+                } else if (animation == RiftColossusEntity.ANIM_SOUL_CALL
+                        || animation == RiftColossusEntity.ANIM_OBLIVION) {
+                    seg.zRot += sign * pulse * (0.045F + i * 0.006F);
                 }
             }
         }

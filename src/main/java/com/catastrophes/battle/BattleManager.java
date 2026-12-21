@@ -315,12 +315,53 @@ public final class BattleManager {
             case OBLIVION -> "OBLIVION";
             case FNF -> "THE LAST SONG";
             case DECAY -> "THE FALL";
+            case SILENCE -> "THE SILENCE";
             case SECRET -> "THE RIFT REMEMBERS";
             default -> "";
         };
-        if (!title.isEmpty()) {
-            cinematic(title, "REALITY IS SHIFTING", 90, next == Stage.OBLIVION ? 0xFFE7F5FF : 0xFFB67CFF);
-        }
+        int accent = switch (next) {
+            case DOUBLE -> 0xFF79C8FF;
+            case WORLDS -> 0xFF68FFD0;
+            case ESCAPE -> 0xFFFFD36E;
+            case FACE -> 0xFFFF6666;
+            case DEAD -> 0xFF83A9FF;
+            case QUIET -> 0xFFFFD7A0;
+            case END_OF_WORLD -> 0xFFFF6B4F;
+            case HEART -> 0xFFCF74FF;
+            case OBLIVION, SILENCE -> 0xFFE7F5FF;
+            case FNF -> 0xFF6DEBFF;
+            case DECAY -> 0xFFB6FF9A;
+            case SECRET -> 0xFFBCEBFF;
+            default -> 0xFFB67CFF;
+        };
+        String subtitle = switch (next) {
+            case DOUBLE -> "YOUR SHADOW IS LEARNING TO HATE YOU";
+            case WORLDS -> "EVERY WORLD IS WATCHING";
+            case ESCAPE -> "RUN. THE RIFT IS RIGHT BEHIND YOU";
+            case FACE -> "SOMETHING IS LOOKING BACK";
+            case DEAD -> "THE DEFEATED HAVE NOT FORGOTTEN";
+            case QUIET -> "TAKE ONE LAST BREATH";
+            case END_OF_WORLD -> "THERE IS NOWHERE LEFT TO STAND";
+            case HEART -> "BREAK THE FOUR ANCHORS TOGETHER";
+            case OBLIVION -> "THERE IS NOTHING LEFT TO ERASE";
+            case FNF -> "ONE LAST SONG. ONE LAST CHANCE";
+            case DECAY -> "THE COLOSSUS IS COMING APART";
+            case SILENCE -> "THE WORLD HAS STOPPED ANSWERING";
+            case SECRET -> "THE RIFT REMEMBERS YOUR CHOICE";
+            default -> "REALITY IS SHIFTING";
+        };
+        if (!title.isEmpty()) cinematic(title, subtitle, 112, accent);
+        int shakeTicks = switch (next) {
+            case ESCAPE, END_OF_WORLD, OBLIVION -> 54;
+            case FACE, HEART, DEAD -> 42;
+            default -> 25;
+        };
+        float shakeStrength = switch (next) {
+            case ESCAPE, END_OF_WORLD -> 3.0F;
+            case FACE, OBLIVION, HEART -> 2.2F;
+            default -> 1.0F;
+        };
+        fx("shake", shakeTicks, shakeStrength);
         fx("black", 35, 1.0F);
         if (next == Stage.HEART || next == Stage.OBLIVION) {
             music(next.track, 1);
@@ -466,6 +507,8 @@ public final class BattleManager {
 
     private static void enterStage(Stage s) {
         rt.stage = s;
+        RiftColossusEntity stageBoss = colossus();
+        if (stageBoss != null) stageBoss.setBattleVisualStage(s.ordinal());
         rt.stageTick = 0L;
         rt.ready = false;
         rt.wave = 0;
@@ -745,6 +788,30 @@ public final class BattleManager {
             case SILENCE -> SilenceEnding.begin(rt.level);
             default -> {
             }
+        }
+        if (c != null) {
+            int animation = switch (s) {
+                case DOUBLE -> RiftColossusEntity.ANIM_MIRROR;
+                case WORLDS -> RiftColossusEntity.ANIM_WORLD_FEAST;
+                case ESCAPE -> RiftColossusEntity.ANIM_PURSUIT;
+                case FACE -> RiftColossusEntity.ANIM_FACE_REVEAL;
+                case DEAD -> RiftColossusEntity.ANIM_SOUL_CALL;
+                case QUIET -> RiftColossusEntity.ANIM_REST;
+                case END_OF_WORLD -> RiftColossusEntity.ANIM_APOCALYPSE;
+                case HEART -> RiftColossusEntity.ANIM_HEARTBEAT;
+                case OBLIVION -> RiftColossusEntity.ANIM_OBLIVION;
+                case DECAY -> RiftColossusEntity.ANIM_COLLAPSE;
+                default -> RiftColossusEntity.ANIM_NONE;
+            };
+            int duration = switch (s) {
+                case DOUBLE, FACE, HEART -> 100;
+                case WORLDS, DEAD, END_OF_WORLD, OBLIVION -> 120;
+                case ESCAPE -> 72;
+                case QUIET -> 80;
+                case DECAY -> 180;
+                default -> 1;
+            };
+            if (animation != RiftColossusEntity.ANIM_NONE) c.playAnimation(animation, duration);
         }
     }
 
