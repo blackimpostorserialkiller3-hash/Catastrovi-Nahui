@@ -1051,7 +1051,7 @@ public class FnfScreen extends Screen {
             arrow(bb, m, px, y, s * 1.08F, lane, pressed ? 0xFF7CF5FF : 0xFF76879B);
             arrow(bb, m, px, y, s * 0.92F, lane, pressed ? (0xFF000000 | LANE_COLOR[lane]) : 0xDD10151E);
             if (pressed) {
-                star(bb, m, px, y, s * 0.16F, t * 0.009D, 0xAAFFFFFF);
+                star(bb, m, px, y, s * 0.16F, (float) (t * 0.009D), 0xAAFFFFFF);
             }
         }
         end(bb);
