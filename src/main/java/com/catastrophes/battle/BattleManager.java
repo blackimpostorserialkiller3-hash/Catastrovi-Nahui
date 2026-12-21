@@ -710,7 +710,6 @@ public final class BattleManager {
                     c.setAttackScale(0.0F);
                     c.setSmashBlocks(false);
                     c.setForm(1);
-                    c.setNoAi(true);
                     c.teleportTo(fin.x, a.top + 12.0D, fin.z);
                     c.setHoverCenter(new Vec3(fin.x, a.top + 12.0D, fin.z), 0.0D);
                     c.playAnimation(RiftColossusEntity.ANIM_COLLAPSE, 180);
