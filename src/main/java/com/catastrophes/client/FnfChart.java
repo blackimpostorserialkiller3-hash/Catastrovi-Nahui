@@ -160,8 +160,8 @@ public final class FnfChart {
             throw new IllegalArgumentException("Chart has no playable duration");
         }
 
-        LOG.info("Loaded FNF chart from {}: {} opponent notes, {} player notes, {:.1f}s",
-                chart.source, chart.opponent.size(), chart.player.size(), chart.endTime / 1000.0D);
+        LOG.info("Loaded FNF chart from {}: {} opponent notes, {} player notes, {} seconds",
+                chart.source, chart.opponent.size(), chart.player.size(), Math.round(chart.endTime / 1000.0D));
         return chart;
     }
 }
