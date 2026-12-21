@@ -114,6 +114,12 @@ public final class BattleManager {
         boolean built;
         boolean hunterSaid;
         boolean secondRun;
+        double rage;
+        int rageTier;
+        int adaptationMode;
+        int candidateAdaptation = -1;
+        int candidateSamples;
+        String barLabel = "Колосс";
 
         State(ServerLevel level, BlockPos ground) {
             this.level = level;
@@ -149,6 +155,7 @@ public final class BattleManager {
         data.stage = Stage.COLOSSUS.ordinal();
         data.setDirty();
         colossus.setBattleControlled(true);
+        colossus.setEvolutionState(0, RiftColossusEntity.ADAPT_BALANCED);
         colossus.forceFromRift();
         colossus.setHealth(colossus.getMaxHealth());
         rt.bar.setVisible(true);
@@ -293,6 +300,7 @@ public final class BattleManager {
     }
 
     private static void barLook(String name, BossEvent.BossBarColor color) {
+        rt.barLabel = name;
         rt.bar.setName(Component.literal(name));
         rt.bar.setColor(color);
     }
@@ -397,6 +405,9 @@ public final class BattleManager {
             syncMembers();
         }
         RiftColossusEntity c = colossus();
+        if (c != null && c.isAlive()) {
+            updateColossusEvolution(c);
+        }
         if (c == null || !c.isAlive()) {
             if (rt.stage == Stage.DECAY || rt.stage == Stage.SILENCE || rt.stage == Stage.OVER) {
                 // handled by the stage itself
@@ -457,6 +468,166 @@ public final class BattleManager {
         if (rt != null && c != null) {
             updateBar(c);
         }
+    }
+
+    private static boolean isEvolutionCombatStage() {
+        if (rt == null) {
+            return false;
+        }
+        return switch (rt.stage) {
+            case COLOSSUS -> rt.phase > 0 && !rt.phaseTransitioning;
+            case FACE, END_OF_WORLD, HEART, OBLIVION -> true;
+            default -> false;
+        };
+    }
+
+    private static int rageTier(double rage) {
+        return rage >= 90.0D ? 4 : (rage >= 70.0D ? 3 : (rage >= 45.0D ? 2 : (rage >= 20.0D ? 1 : 0)));
+    }
+
+    private static void updateColossusEvolution(RiftColossusEntity c) {
+        if (rt == null || c == null) {
+            return;
+        }
+        if (!Config.COLOSSUS_EVOLUTION_ENABLED.get()) {
+            rt.rage = 0.0D;
+            rt.rageTier = 0;
+            rt.adaptationMode = RiftColossusEntity.ADAPT_BALANCED;
+            rt.candidateAdaptation = -1;
+            rt.candidateSamples = 0;
+            c.setEvolutionState(0, RiftColossusEntity.ADAPT_BALANCED);
+            if (rt.stageTick % 20L == 0L) {
+                updateEvolutionBar(false);
+            }
+            return;
+        }
+
+        boolean combatActive = rt.ready && rt.pending == null && isEvolutionCombatStage();
+        if (combatActive) {
+            double perSecond = Config.COLOSSUS_RAGE_PER_SECOND.get();
+            rt.rage = Math.min(100.0D, rt.rage + perSecond / 20.0D);
+            if (rt.stageTick % 40L == 0L) {
+                sampleColossusAdaptation(c);
+            }
+        } else {
+            rt.candidateAdaptation = -1;
+            rt.candidateSamples = 0;
+        }
+
+        int publishedRage = Mth.clamp((int) Math.floor(rt.rage), 0, 100);
+        int publishedMode = combatActive && Config.COLOSSUS_ADAPTATION_ENABLED.get()
+                ? rt.adaptationMode : RiftColossusEntity.ADAPT_BALANCED;
+        c.setEvolutionState(publishedRage, publishedMode);
+
+        int tier = rageTier(rt.rage);
+        if (combatActive && tier > rt.rageTier) {
+            rt.rageTier = tier;
+            String title = switch (tier) {
+                case 1 -> "ADAPTATION ONLINE";
+                case 2 -> "THE HUNT INTENSIFIES";
+                case 3 -> "RIFT OVERDRIVE";
+                default -> "MAXIMUM RAGE";
+            };
+            String subtitle = switch (tier) {
+                case 1 -> "THE COLOSSUS IS STUDYING YOUR MOVES";
+                case 2 -> "EVERY SECOND MAKES IT STRONGER";
+                case 3 -> "THE RIFT IS ANSWERING ITS CALL";
+                default -> "IT HAS REACHED ITS LIMIT";
+            };
+            int accent = tier >= 3 ? 0xFFFF5E78 : 0xFFB070FF;
+            cinematic(title, subtitle, 74, accent);
+            c.playAnimation(tier >= 3 ? RiftColossusEntity.ANIM_RIFT_NOVA : RiftColossusEntity.ANIM_ROAR,
+                    tier >= 3 ? 58 : 34);
+            fx("shake", 22 + tier * 5, 0.65F + tier * 0.32F);
+            String message = switch (tier) {
+                case 1 -> "Колосс начинает подстраиваться под бой...";
+                case 2 -> "Колосс ускоряется! Он уже привык к вашему стилю.";
+                case 3 -> "РАЗЛОМ ПЕРЕХОДИТ В OVERDRIVE!";
+                default -> "КОЛОСС ДОСТИГ ПРЕДЕЛЬНОЙ ЯРОСТИ!";
+            };
+            forMembers(p -> p.displayClientMessage(Component.literal(message), true));
+        }
+
+        if (rt.stageTick % 20L == 0L) {
+            updateEvolutionBar(combatActive);
+        }
+    }
+
+    private static void sampleColossusAdaptation(RiftColossusEntity c) {
+        if (!Config.COLOSSUS_ADAPTATION_ENABLED.get()) {
+            rt.adaptationMode = RiftColossusEntity.ADAPT_BALANCED;
+            rt.candidateAdaptation = -1;
+            rt.candidateSamples = 0;
+            return;
+        }
+        List<ServerPlayer> players = alive();
+        if (players.isEmpty()) {
+            return;
+        }
+
+        double totalDistance = 0.0D;
+        int farPlayers = 0;
+        int closePlayers = 0;
+        int movingPlayers = 0;
+        for (ServerPlayer player : players) {
+            double dx = player.getX() - c.getX();
+            double dz = player.getZ() - c.getZ();
+            double distance = Math.sqrt(dx * dx + dz * dz);
+            totalDistance += distance;
+            if (distance >= 28.0D) farPlayers++;
+            if (distance <= 11.0D) closePlayers++;
+            if (player.isSprinting() || player.getDeltaMovement().horizontalDistance() >= 0.12D) {
+                movingPlayers++;
+            }
+        }
+
+        double averageDistance = totalDistance / players.size();
+        int candidate = RiftColossusEntity.ADAPT_BALANCED;
+        if (averageDistance >= 25.0D && farPlayers * 2 >= players.size()) {
+            candidate = RiftColossusEntity.ADAPT_RANGED;
+        } else if (movingPlayers * 2 >= players.size()) {
+            candidate = RiftColossusEntity.ADAPT_MOBILE;
+        } else if (averageDistance <= 13.0D && closePlayers * 2 >= players.size()) {
+            candidate = RiftColossusEntity.ADAPT_CLOSE;
+        }
+
+        if (candidate == rt.adaptationMode) {
+            rt.candidateAdaptation = -1;
+            rt.candidateSamples = 0;
+            return;
+        }
+        if (rt.candidateAdaptation != candidate) {
+            rt.candidateAdaptation = candidate;
+            rt.candidateSamples = 1;
+            return;
+        }
+        rt.candidateSamples++;
+        if (rt.candidateSamples < 2) {
+            return;
+        }
+
+        rt.adaptationMode = candidate;
+        rt.candidateAdaptation = -1;
+        rt.candidateSamples = 0;
+        String tactic = switch (candidate) {
+            case RiftColossusEntity.ADAPT_RANGED -> "дальние атаки";
+            case RiftColossusEntity.ADAPT_CLOSE -> "ближний бой";
+            case RiftColossusEntity.ADAPT_MOBILE -> "постоянное движение";
+            default -> "сбалансированный бой";
+        };
+        forMembers(p -> p.displayClientMessage(
+                Component.literal("Колосс подстроился: " + tactic + "."), true));
+    }
+
+    private static void updateEvolutionBar(boolean combatActive) {
+        if (rt == null) {
+            return;
+        }
+        String name = rt.barLabel;
+        if (combatActive && Config.COLOSSUS_EVOLUTION_ENABLED.get()) {
+            name += "  •  НАКАЛ " + Mth.clamp((int) Math.floor(rt.rage), 0, 100) + "%";
+        }
+        rt.bar.setName(Component.literal(name));
     }
 
     private static void updateBar(RiftColossusEntity c) {
@@ -1883,8 +2054,18 @@ public final class BattleManager {
         double room = c.getHealth() - floor;
         if (room <= 0.0D) {
             event.setCanceled(true);
+            return;
         } else if (event.getAmount() > room) {
             event.setAmount((float) room);
+        }
+
+        if (!event.isCanceled() && event.getAmount() > 0.0F
+                && event.getSource().getEntity() instanceof ServerPlayer attacker
+                && rt.members.contains(attacker.getUUID())) {
+            rt.rage = Math.min(100.0D, rt.rage + Math.min(0.75D, event.getAmount() * 0.018D));
+            c.setEvolutionState(Mth.clamp((int) Math.floor(rt.rage), 0, 100),
+                    isEvolutionCombatStage() && Config.COLOSSUS_ADAPTATION_ENABLED.get()
+                            ? rt.adaptationMode : RiftColossusEntity.ADAPT_BALANCED);
         }
     }
 
@@ -1931,6 +2112,7 @@ public final class BattleManager {
         RiftColossusEntity c = colossus();
         if (c != null) {
             c.setBattleControlled(false);
+            c.setEvolutionState(0, RiftColossusEntity.ADAPT_BALANCED);
             c.setInvulnerable(false);
             c.setPassive(false);
             c.setNoAi(false);

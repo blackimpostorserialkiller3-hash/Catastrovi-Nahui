@@ -72,6 +72,15 @@ public class RiftColossusEntity extends Monster {
             SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> BATTLE_VISUAL_STAGE =
             SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> EVOLUTION_RAGE =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> ADAPTATION_MODE =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+
+    public static final int ADAPT_BALANCED = 0;
+    public static final int ADAPT_RANGED = 1;
+    public static final int ADAPT_CLOSE = 2;
+    public static final int ADAPT_MOBILE = 3;
 
     public static final int ANIM_NONE = 0;
     public static final int ANIM_INTRO = 1;
@@ -135,6 +144,8 @@ public class RiftColossusEntity extends Monster {
         this.entityData.define(ANIMATION_TICKS, 0);
         this.entityData.define(ANIMATION_DURATION, 1);
         this.entityData.define(BATTLE_VISUAL_STAGE, -1);
+        this.entityData.define(EVOLUTION_RAGE, 0);
+        this.entityData.define(ADAPTATION_MODE, ADAPT_BALANCED);
     }
 
     public int getForm() {
@@ -153,6 +164,45 @@ public class RiftColossusEntity extends Monster {
         if (!this.level().isClientSide) {
             this.entityData.set(BATTLE_VISUAL_STAGE, Mth.clamp(stage, -1, 14));
         }
+    }
+
+    public int getEvolutionRage() {
+        return this.entityData.get(EVOLUTION_RAGE);
+    }
+
+    public int getAdaptationMode() {
+        return this.entityData.get(ADAPTATION_MODE);
+    }
+
+    public int getEvolutionTier() {
+        int rage = getEvolutionRage();
+        return rage >= 90 ? 4 : (rage >= 70 ? 3 : (rage >= 45 ? 2 : (rage >= 20 ? 1 : 0)));
+    }
+
+    public void setEvolutionState(int rage, int adaptationMode) {
+        if (this.level().isClientSide) {
+            return;
+        }
+        this.entityData.set(EVOLUTION_RAGE, Mth.clamp(rage, 0, 100));
+        this.entityData.set(ADAPTATION_MODE, Mth.clamp(adaptationMode, ADAPT_BALANCED, ADAPT_MOBILE));
+    }
+
+    private float getEvolvedAttackScale() {
+        if (!battleControlled || !Config.COLOSSUS_EVOLUTION_ENABLED.get()) {
+            return attackScale;
+        }
+        float rage = getEvolutionRage() / 100.0F;
+        float rageBonus = 1.0F + rage * Config.COLOSSUS_RAGE_ATTACK_BONUS.get().floatValue();
+        float adaptationBonus = 1.0F;
+        if (Config.COLOSSUS_ADAPTATION_ENABLED.get()) {
+            adaptationBonus = switch (getAdaptationMode()) {
+                case ADAPT_RANGED -> 1.08F;
+                case ADAPT_CLOSE -> 1.06F;
+                case ADAPT_MOBILE -> 1.10F;
+                default -> 1.0F;
+            };
+        }
+        return attackScale * rageBonus * adaptationBonus;
     }
 
     public int getPuppetMood() {
@@ -478,23 +528,34 @@ public class RiftColossusEntity extends Monster {
         if (target == null || descending) {
             return;
         }
-        if (attackScale <= 0.0F) {
+        float combatScale = getEvolvedAttackScale();
+        if (combatScale <= 0.0F) {
             return;
         }
         int phase = battleControlled ? getBattlePhase() : phase();
+        int tier = battleControlled ? getEvolutionTier() : 0;
+        int adaptation = battleControlled ? getAdaptationMode() : ADAPT_BALANCED;
         int baseVolley = phase == 1 ? 110 : (phase == 2 ? 78 : 52);
-        int volleyEvery = Math.max(10, (int) (baseVolley / attackScale));
+        int volleyEvery = Math.max(14, (int) (baseVolley / combatScale));
         if (ticker % volleyEvery == 0) {
             int count = phase == 1 ? 3 : (phase == 2 ? 5 : 7);
-            volley(level, target, count + (attackScale > 1.5F ? 2 : 0));
+            if (tier >= 2) count++;
+            if (tier >= 4) count++;
+            if (adaptation == ADAPT_RANGED && phase >= 2) count++;
+            volley(level, target, Math.min(10, count + (combatScale > 1.5F ? 2 : 0)));
         }
-        int pulsePeriod = Math.max(60, (int) ((phase == 3 ? 180 : 240) / attackScale));
+        int pulseBase = phase == 3 ? 180 : 240;
+        if (adaptation == ADAPT_CLOSE) pulseBase = (int) (pulseBase * 0.80F);
+        if (tier >= 3) pulseBase = (int) (pulseBase * 0.88F);
+        int pulsePeriod = Math.max(55, (int) (pulseBase / combatScale));
         if (phase >= 2 && ticker % pulsePeriod == pulsePeriod / 2 && pulseLeft == 0) {
-            pulseLeft = 60;
-            playAnimation(ANIM_RIFT_NOVA, 60);
+            pulseLeft = tier >= 3 ? 66 : 60;
+            playAnimation(ANIM_RIFT_NOVA, pulseLeft);
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.ENDER_DRAGON_GROWL, SoundSource.HOSTILE, 8.0F, 0.4F);
         }
-        int riftPeriod = Math.max(80, (int) (300 / attackScale));
+        int riftBase = adaptation == ADAPT_MOBILE ? 230 : (adaptation == ADAPT_RANGED ? 260 : 300);
+        if (tier >= 3) riftBase -= 20;
+        int riftPeriod = Math.max(90, (int) (riftBase / combatScale));
         if (phase >= 2 && ticker % riftPeriod == riftPeriod / 2) {
             summonRifts(level, target);
         }
@@ -503,17 +564,20 @@ public class RiftColossusEntity extends Monster {
             if (slamTicks == 0) {
                 shockwave(level, phase >= 3 ? 13.0D : 9.0D, phase >= 3 ? 13.0F : 8.0F, phase >= 3 ? 2.0D : 1.4D);
             }
-        } else if (this.getForm() == 0 && ticker % 140 == 70 && this.distanceToSqr(target) < 400.0D) {
-            slamTicks = 24;
-            playAnimation(ANIM_SLAM, slamTicks);
-            level.playSound(null, getX(), getY(), getZ(), SoundEvents.IRON_GOLEM_ATTACK, SoundSource.HOSTILE, 5.0F, 0.55F);
+        } else {
+            int slamPeriod = Math.max(92, 140 - tier * 10);
+            if (this.getForm() == 0 && ticker % slamPeriod == slamPeriod / 2 && this.distanceToSqr(target) < 400.0D) {
+                slamTicks = 24;
+                playAnimation(ANIM_SLAM, slamTicks);
+                level.playSound(null, getX(), getY(), getZ(), SoundEvents.IRON_GOLEM_ATTACK, SoundSource.HOSTILE, 5.0F, 0.55F);
+            }
         }
         if (this.getForm() == 1) {
-            int beamPeriod = Math.max(90, (int) (200 / attackScale));
+            int beamPeriod = Math.max(72, (int) (200 / combatScale));
             if (beamTicks == 0 && ticker % beamPeriod == beamPeriod / 2) {
-                beamTicks = 50;
+                beamTicks = tier >= 3 ? 58 : 50;
                 scream();
-                playAnimation(ANIM_BEAM, 50);
+                playAnimation(ANIM_BEAM, beamTicks);
                 level.playSound(null, getX(), getY(), getZ(), SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 8.0F, 0.5F);
             }
             if (beamTicks > 0) {
@@ -665,6 +729,10 @@ public class RiftColossusEntity extends Monster {
         RandomSource r = level.random;
         int phase = battleControlled ? getBattlePhase() : phase();
         int desired = phase >= 3 ? 5 : 3;
+        if (getAdaptationMode() == ADAPT_MOBILE || getEvolutionTier() >= 3) {
+            desired++;
+        }
+        desired = Math.min(6, desired);
         int active = level.getEntitiesOfClass(SmallRiftEntity.class,
                 new AABB(target.blockPosition()).inflate(24.0D)).size();
         int count = Math.min(desired, Math.max(0, 8 - active));

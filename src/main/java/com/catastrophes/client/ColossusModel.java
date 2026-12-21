@@ -165,6 +165,10 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         float pulse = Mth.sin(animationProgress * Mth.PI);
         float phaseHeat = (entity.getBattlePhase() - 1) * 0.055F;
         int stage = entity.getBattleVisualStage();
+        float rage = entity.getEvolutionRage() / 100.0F;
+        int evolutionTier = entity.getEvolutionTier();
+        int adaptation = entity.getAdaptationMode();
+        float rageBeat = Mth.sin(ageInTicks * (0.22F + rage * 0.30F));
         float stageBeat = Mth.sin(ageInTicks * (stage == 8 ? 0.62F : 0.21F));
         float vocal = entity.getPuppetSingAmount(partial);
         int vocalLane = entity.getPuppetActionLane();
@@ -176,8 +180,10 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         torso.yScale = torsoScale;
         torso.zScale = torsoScale;
         torso.y = 3.0F + bob * 0.5F;
-        torso.yRot = Mth.sin(ageInTicks * 0.04F) * 0.08F + phaseHeat;
-        torso.xRot = 0.0F;
+        torso.yRot = Mth.sin(ageInTicks * 0.04F) * 0.08F + phaseHeat + rageBeat * rage * 0.065F;
+        torso.xRot = -rage * (0.025F + evolutionTier * 0.012F);
+        if (adaptation == RiftColossusEntity.ADAPT_CLOSE) torso.xRot -= 0.045F * rage;
+        else if (adaptation == RiftColossusEntity.ADAPT_MOBILE) torso.yRot += rageBeat * 0.035F * rage;
         if (animation == RiftColossusEntity.ANIM_INTRO) {
             torso.y += (1.0F - animationProgress) * 8.0F;
             torso.xRot = -0.12F * (1.0F - animationProgress);
@@ -211,7 +217,9 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
             default -> { }
         }
         core.yRot = ageInTicks * (0.08F + phaseHeat * 0.8F);
-        float corePulse = 1.0F + Mth.sin(ageInTicks * (0.18F + phaseHeat)) * (0.08F + phaseHeat);
+        float corePulse = 1.0F + Mth.sin(ageInTicks * (0.18F + phaseHeat + rage * 0.22F))
+                * (0.08F + phaseHeat) + rage * (0.07F + Math.max(0.0F, rageBeat) * 0.15F)
+                + evolutionTier * 0.012F;
         if (animation == RiftColossusEntity.ANIM_RIFT_NOVA) {
             corePulse += pulse * 0.35F;
         }
@@ -244,6 +252,7 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         orbit.zScale = orbitScale;
         orbit.y = torso.y;
         float orbitSpeed = stage == 2 ? 0.14F : (stage == 8 ? 0.16F : (stage == 9 ? 0.12F : 0.04F));
+        orbitSpeed += rage * 0.045F + evolutionTier * 0.006F;
         orbit.yRot = ageInTicks * (orbitSpeed + phaseHeat * 0.9F);
         if (animation == RiftColossusEntity.ANIM_WORLD_FEAST || animation == RiftColossusEntity.ANIM_OBLIVION) orbit.yRot += pulse * 0.65F;
         for (int i = 0; i < SHARDS; i++) {
@@ -320,7 +329,13 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
             rootPart.y = Mth.lerp(t, torso.y - 4.0F, head.y + 1.0F);
             rootPart.z = Mth.lerp(t, 3.5F, 0.0F);
             rootPart.zRot = sign * Mth.lerp(t, 1.9F + Mth.sin(ageInTicks * 0.07F + side) * 0.12F, 0.22F);
-            rootPart.xRot = Mth.sin(ageInTicks * 0.05F + side * 2.0F) * 0.1F;
+            rootPart.xRot = Mth.sin(ageInTicks * 0.05F + side * 2.0F) * 0.1F
+                    - rage * (0.035F + evolutionTier * 0.012F);
+            if (adaptation == RiftColossusEntity.ADAPT_CLOSE) {
+                rootPart.xRot -= rage * 0.035F;
+            } else if (adaptation == RiftColossusEntity.ADAPT_MOBILE) {
+                rootPart.zRot += sign * rageBeat * rage * 0.10F;
+            }
             switch (stage) {
                 case 1 -> rootPart.zRot -= sign * (0.20F + Math.max(0.0F, stageBeat) * 0.08F);
                 case 2 -> { rootPart.zRot += sign * (0.25F + stageBeat * 0.08F); rootPart.xRot -= 0.18F; }
@@ -387,8 +402,8 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
                     seg.zRot += sign * vocal * (0.035F + Math.abs(vocalBeat) * 0.045F);
                 }
                 if (stage == 3 || stage == 5 || stage == 9) {
-                    float waveSpeed = stage == 3 ? 0.20F : 0.13F;
-                    float waveAmp = stage == 9 ? 0.22F : 0.14F;
+                    float waveSpeed = (stage == 3 ? 0.20F : 0.13F) + rage * 0.12F;
+                    float waveAmp = (stage == 9 ? 0.22F : 0.14F) + rage * 0.08F;
                     seg.xRot += Mth.sin(ageInTicks * waveSpeed - i * 0.66F + side) * waveAmp;
                     seg.zRot += sign * Mth.cos(ageInTicks * waveSpeed - i * 0.52F) * waveAmp * 0.42F;
                 }
