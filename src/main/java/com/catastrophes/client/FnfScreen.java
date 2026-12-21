@@ -522,7 +522,7 @@ public class FnfScreen extends Screen {
             }
             Quaternionf pose = new Quaternionf().rotateZ((float) Math.PI)
                     .rotateZ((float) Math.sin(clock * 0.003D) * 0.035F);
-            int modelScale = boss ? Math.max(2, (int) (size * 0.085F)) : Math.max(10, (int) (size * 0.94F));
+            int modelScale = boss ? Math.max(2, (int) (size / 11.5F)) : Math.max(2, (int) (size / 1.8F));
             InventoryScreen.renderEntityInInventory(g, centerX, centerY + half - 1, modelScale, pose, null, entity);
         } finally {
             entity.yBodyRot = oldBody; entity.yBodyRotO = oldBodyO;
@@ -1270,22 +1270,22 @@ public class FnfScreen extends Screen {
         int x1 = (int) (w * 0.73F);
         int barW = x1 - x0;
         float healthValue = Mth.clamp(health, 0.0F, 1.0F);
-        int split = x0 + (int) ((1.0F - healthValue) * barW);
+        int split = x0 + (int) (healthValue * barW);
         int accent = phaseAccent();
 
         g.fill(x0 - 3, barY - 3, x1 + 3, barY + 15, 0xFF02030A);
         g.fill(x0 - 1, barY - 1, x1 + 1, barY + 13, 0xFF7B5A9A);
         g.fill(x0, barY, x1, barY + 12, 0xFF12101E);
-        g.fill(x0, barY, split, barY + 12, 0xFF8B43C8);
-        g.fill(split, barY, x1, barY + 12, 0xFF37BFD9);
-        g.fill(x0, barY, split, barY + 2, 0xFFC78DFF);
-        g.fill(split, barY, x1, barY + 2, 0xFF9BFFFF);
+        g.fill(x0, barY, split, barY + 12, 0xFF37BFD9);
+        g.fill(split, barY, x1, barY + 12, 0xFF8B43C8);
+        g.fill(x0, barY, split, barY + 2, 0xFF9BFFFF);
+        g.fill(split, barY, x1, barY + 2, 0xFFC78DFF);
         for (int i = 1; i < 24; i++) {
             int x = x0 + i * barW / 24;
             g.fill(x, barY + 1, x + 1, barY + 11, 0x44303050);
         }
-        float iconXPlayer = Mth.clamp(split + iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
-        float iconXBoss = Mth.clamp(split - iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
+        float iconXPlayer = Mth.clamp(split - iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
+        float iconXBoss = Mth.clamp(split + iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
         int portraitY = barY + 6;
         float iconSize = iconSizeForBar();
         drawModelPortrait(g, colossus, (int) iconXBoss, portraitY, (int) iconSize,
