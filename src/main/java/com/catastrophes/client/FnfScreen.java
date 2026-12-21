@@ -326,7 +326,7 @@ public class FnfScreen extends Screen {
     }
 
     private int accuracyPercent() {
-        return judged <= 0 ? 100 : Mth.clamp((int) Math.round(accuracyPoints / judged * 100.0D), 0, 100);
+        return judged <= 0 ? 0 : Mth.clamp((int) Math.round(accuracyPoints / judged * 100.0D), 0, 100);
     }
 
     private String rank() {
@@ -344,12 +344,10 @@ public class FnfScreen extends Screen {
         finished = true;
         finalWin = win;
         finishedAt = System.nanoTime();
-        if (!win && song != null) {
+        if (song != null) {
             Minecraft.getInstance().getSoundManager().stop(song);
         }
-        if (!win) {
-            closeOverlay(false);
-        }
+        closeOverlay(false);
     }
 
     private void closeAndReport() {
@@ -504,6 +502,13 @@ public class FnfScreen extends Screen {
         update(t);
         g.fillGradient(0, 0, this.width, this.height, 0xFF0A0614, 0xFF1B0F2B);
         drawBackdrop(g, t);
+        if (finished) {
+            drawResults(g);
+            if ((System.nanoTime() - finishedAt) / 1.0E6D > 4200.0D) {
+                closeAndReport();
+            }
+            return;
+        }
         try {
             drawPuppets(g, t);
         } catch (Throwable e) {
@@ -522,12 +527,7 @@ public class FnfScreen extends Screen {
             String text = t < -2200.0D ? "Он выбирается наружу..." : "Готовься!";
             g.drawCenteredString(this.font, text, this.width / 2, this.height / 2 - 4, 0xFFE0D0FF);
         }
-        if (finished) {
-            drawResults(g);
-            if ((System.nanoTime() - finishedAt) / 1.0E6D > 4200.0D) {
-                closeAndReport();
-            }
-        }
+        // Results are rendered in a dedicated path above; gameplay rendering has stopped.
     }
 
     private void drawResults(GuiGraphics g) {
