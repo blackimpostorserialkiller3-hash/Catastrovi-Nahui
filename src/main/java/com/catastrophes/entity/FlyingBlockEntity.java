@@ -76,6 +76,9 @@ public class FlyingBlockEntity extends Entity {
     }
 
     public static boolean spawnLift(ServerLevel level, BlockPos pos, BlockState state, int ticks, int driftX, int driftZ) {
+        if (!hasRoom(1)) {
+            return false;
+        }
         FlyingBlockEntity e = ModEntities.FLYING_BLOCK.get().create(level);
         if (e == null) {
             return false;

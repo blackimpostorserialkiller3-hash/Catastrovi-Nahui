@@ -14,7 +14,8 @@ public enum Stage {
     FNF("ФИНАЛ", "Я не сдамся так просто", "", 0.0D, 0.0D),
     DECAY("РАСПАД", "Продержись", "", 0.0D, 0.0D),
     SILENCE("ТИШИНА", "", "", 0.0D, 0.0D),
-    OVER("", "", "", 0.0D, 0.0D);
+    OVER("", "", "", 0.0D, 0.0D),
+    SECRET("СЕКРЕТНАЯ КОНЦОВКА", "Тихий разлом", "", 0.0D, 0.0D);
 
     public final String label;
     public final String title;

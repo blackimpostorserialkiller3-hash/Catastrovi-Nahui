@@ -256,8 +256,11 @@ public class GiantRiftEntity extends Entity {
         if (s < 1.0F) {
             return;
         }
+        if (this.level().getNearestPlayer(getX(), getY(), getZ(), 160.0D, false) == null || this.tickCount % 2 != 0) {
+            return;
+        }
         RandomSource r = this.random;
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 5; i++) {
             double theta = r.nextDouble() * Math.PI;
             double phi = r.nextDouble() * Math.PI * 2.0D;
             double px = getX() + Math.sin(theta) * Math.cos(phi) * s * 0.42D;
@@ -266,7 +269,7 @@ public class GiantRiftEntity extends Entity {
             this.level().addParticle(ParticleTypes.REVERSE_PORTAL, px, py, pz,
                     (r.nextDouble() - 0.5D) * 0.5D, -0.2D - r.nextDouble() * 0.4D, (r.nextDouble() - 0.5D) * 0.5D);
         }
-        if (r.nextInt(2) == 0) {
+        if (r.nextInt(3) == 0) {
             double px = getX() + (r.nextDouble() - 0.5D) * s * 0.7D;
             double py = getY() + (r.nextDouble() - 0.5D) * s * 1.7D;
             double pz = getZ() + (r.nextDouble() - 0.5D) * s * 0.7D;

@@ -54,6 +54,7 @@ public class FnfScreen extends Screen {
     private boolean resultSent;
     private String chartError;
     private boolean puppetRenderFailureLogged;
+    private int hitLane = -1;
 
     private final boolean[] down = new boolean[4];
     private final long[] pressFlash = new long[4];
@@ -200,6 +201,7 @@ public class FnfScreen extends Screen {
         best.state = 1;
         best.headHit = true;
         best.holding = best.len > 0.0D;
+        hitLane = lane;
         if (bestDt <= 45.0D) {
             rate("SICK!!", 0x7FFFFF, 350, 1.0D, 0.05F);
         } else if (bestDt <= 90.0D) {
@@ -225,6 +227,7 @@ public class FnfScreen extends Screen {
 
     private void miss(FnfChart.Note n) {
         n.state = 2;
+        hitLane = -1;
         combo = 0;
         misses++;
         judged++;
@@ -322,6 +325,18 @@ public class FnfScreen extends Screen {
         }
     }
 
+    private int accuracyPercent() {
+        return judged <= 0 ? 100 : Mth.clamp((int) Math.round(accuracyPoints / judged * 100.0D), 0, 100);
+    }
+
+    private String rank() {
+        int accuracy = accuracyPercent();
+        if (accuracy >= 95) return "S";
+        if (accuracy >= 90) return "A";
+        if (accuracy >= 80) return "B";
+        return "C";
+    }
+
     private void finish(boolean win) {
         if (finished) {
             return;
@@ -340,7 +355,7 @@ public class FnfScreen extends Screen {
     private void closeAndReport() {
         if (!resultSent) {
             resultSent = true;
-            ModNetwork.sendToServer(new Packets.FnfResult(finalWin));
+            ModNetwork.sendToServer(new Packets.FnfResult(finalWin, rank(), accuracyPercent(), misses, maxCombo));
         }
         this.onClose();
     }
@@ -363,7 +378,7 @@ public class FnfScreen extends Screen {
         }
         if (!resultSent) {
             resultSent = true;
-            ModNetwork.sendToServer(new Packets.FnfResult(false));
+            ModNetwork.sendToServer(new Packets.FnfResult(false, rank(), accuracyPercent(), misses, maxCombo));
         }
     }
 
@@ -508,17 +523,44 @@ public class FnfScreen extends Screen {
             g.drawCenteredString(this.font, text, this.width / 2, this.height / 2 - 4, 0xFFE0D0FF);
         }
         if (finished) {
-            String text = finalWin ? "ОН ПАДАЕТ..." : "ПРОВАЛ";
-            int color = finalWin ? 0xFF9CFFB0 : 0xFFFF6060;
-            g.pose().pushPose();
-            g.pose().translate(this.width / 2.0F, this.height / 2.0F, 0.0F);
-            g.pose().scale(3.0F, 3.0F, 1.0F);
-            g.drawCenteredString(this.font, text, 0, -4, color);
-            g.pose().popPose();
-            if ((System.nanoTime() - finishedAt) / 1.0E6D > 2200.0D) {
+            drawResults(g);
+            if ((System.nanoTime() - finishedAt) / 1.0E6D > 4200.0D) {
                 closeAndReport();
             }
         }
+    }
+
+    private void drawResults(GuiGraphics g) {
+        int elapsed = (int) ((System.nanoTime() - finishedAt) / 1_000_000L);
+        float reveal = Mth.clamp(elapsed / 500.0F, 0.0F, 1.0F);
+        int alpha = (int) (235.0F * reveal);
+        int panelWidth = Math.min(this.width - 32, 520);
+        int panelHeight = Math.min(this.height - 32, 310);
+        int left = (this.width - panelWidth) / 2;
+        int top = (this.height - panelHeight) / 2;
+        int shade = ((int) (145.0F * reveal) << 24);
+        g.fill(0, 0, this.width, this.height, shade);
+        g.fill(left, top, left + panelWidth, top + panelHeight, (alpha << 24) | 0x0D0918);
+        int accent = rank().equals("S") ? 0xFF8CFFFF : (rank().equals("A") ? 0xFF90FFB0
+                : (rank().equals("B") ? 0xFFFFD078 : 0xFFFF7777));
+        g.fill(left, top, left + panelWidth, top + 3, accent);
+        g.drawCenteredString(this.font, "FNF — RESULTS", this.width / 2, top + 17, (alpha << 24) | 0xFFFFFF);
+        g.pose().pushPose();
+        g.pose().translate(this.width / 2.0F, top + 92.0F, 0.0F);
+        g.pose().scale(4.0F, 4.0F, 1.0F);
+        g.drawCenteredString(this.font, rank(), 0, -8, accent);
+        g.pose().popPose();
+        int accuracy = accuracyPercent();
+        g.drawCenteredString(this.font, accuracy + "% ACCURACY", this.width / 2, top + 125, (alpha << 24) | 0xE8E0FF);
+        int rowY = top + 158;
+        g.drawCenteredString(this.font, "SCORE  " + score, this.width / 2, rowY, (alpha << 24) | 0xFFFFFF);
+        g.drawCenteredString(this.font, "MAX COMBO  " + maxCombo + "      MISSES  " + misses,
+                this.width / 2, rowY + 20, (alpha << 24) | 0xD4C9F2);
+        String outcome = finalWin ? (rank().equals("S") && misses == 0 ? "PERFECT — SECRET PATH UNLOCKED" : "THE COLOSSUS IS FALLING")
+                : "THE COLOSSUS SURVIVES";
+        g.drawCenteredString(this.font, outcome, this.width / 2, rowY + 52, (alpha << 24) | (finalWin ? 0xFFB8C8 : 0xFFFF7777));
+        g.drawCenteredString(this.font, "Returning to the battle...", this.width / 2, top + panelHeight - 24,
+                (alpha << 24) | 0xA79BBF);
     }
 
     private void drawBackdrop(GuiGraphics g, double t) {
@@ -776,6 +818,15 @@ public class FnfScreen extends Screen {
         int acc = judged == 0 ? 100 : (int) Math.round(accuracyPoints / judged * 100.0D);
         String info = "Счёт: " + score + "   Комбо: " + combo + "   Промахи: " + misses + "   Точность: " + acc + "%";
         g.drawCenteredString(this.font, info, w / 2, barY + (down ? 14 : -12), 0xFFE0D8FF);
+        if (hitLane >= 0 && t - judgeAt < 360.0D) {
+            float pulse = 1.0F - (float) (t - judgeAt) / 360.0F;
+            BufferBuilder burst = begin();
+            Matrix4f matrix = g.pose().last().pose();
+            float radius = laneSize() * (0.28F + (1.0F - pulse) * 0.45F);
+            star(burst, matrix, laneX(false, hitLane), strumY(), radius,
+                    (float) (t * 0.006D), ((int) (pulse * 210.0F) << 24) | (judgeColor & 0x00FFFFFF));
+            end(burst);
+        }
         if (t - judgeAt < 700.0D && !judge.isEmpty()) {
             float fade = (float) (1.0D - (t - judgeAt) / 700.0D);
             int a = (int) (255 * Mth.clamp(fade * 2.0F, 0.0F, 1.0F));
@@ -788,8 +839,20 @@ public class FnfScreen extends Screen {
         if (finished) {
             return;
         }
+        if (plMissUntil > t) {
+            int flash = (int) (55.0D * Mth.clamp((plMissUntil - t) / 420.0D, 0.0D, 1.0D));
+            int red = (flash << 24) | 0xFF2020;
+            g.fill(0, 0, w, 3, red);
+            g.fill(0, h - 3, w, h, red);
+        }
         if (maxCombo >= 10 && combo >= 10 && t - judgeAt < 700.0D) {
-            g.drawCenteredString(this.font, combo + "x", (int) laneX(false, 1), h / 2 + 24, 0xFFFFFFFF);
+            float scale = combo >= 50 ? 1.65F : (combo >= 25 ? 1.35F : 1.0F);
+            g.pose().pushPose();
+            g.pose().translate(laneX(false, 1), h / 2.0F + 26.0F, 0.0F);
+            g.pose().scale(scale, scale, 1.0F);
+            int glow = combo >= 50 ? 0xFFFFD078 : 0xFFFFFFFF;
+            g.drawCenteredString(this.font, combo + "x COMBO", 0, 0, glow);
+            g.pose().popPose();
         }
     }
 }

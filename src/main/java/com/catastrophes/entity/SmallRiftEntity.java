@@ -3,6 +3,7 @@ package com.catastrophes.entity;
 import com.catastrophes.item.Stability;
 import com.catastrophes.registry.ModEffects;
 import com.catastrophes.registry.ModEntities;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -25,6 +26,8 @@ import net.minecraft.world.phys.Vec3;
 public class SmallRiftEntity extends Entity {
     private static final EntityDataAccessor<Float> DATA_SIZE =
             SynchedEntityData.defineId(SmallRiftEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> DATA_RIFT_TYPE =
+            SynchedEntityData.defineId(SmallRiftEntity.class, EntityDataSerializers.INT);
 
     private int age;
     private int lifetime = 900;
@@ -39,15 +42,24 @@ public class SmallRiftEntity extends Entity {
     }
 
     public static SmallRiftEntity spawn(ServerLevel level, Vec3 pos, int lifetime) {
+        return spawn(level, pos, lifetime, 0);
+    }
+
+    public static SmallRiftEntity spawn(ServerLevel level, Vec3 pos, int lifetime, int type) {
         SmallRiftEntity e = ModEntities.SMALL_RIFT.get().create(level);
         if (e == null) {
             return null;
         }
         e.setPos(pos.x, pos.y, pos.z);
         e.lifetime = lifetime;
+        e.entityData.set(DATA_RIFT_TYPE, Mth.clamp(type, 0, 3));
         level.addFreshEntity(e);
-        level.playSound(null, pos.x, pos.y, pos.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.5F, 0.4F);
+        level.playSound(null, pos.x, pos.y, pos.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.5F, 0.4F + type * 0.12F);
         return e;
+    }
+
+    public int getRiftType() {
+        return Mth.clamp(this.entityData.get(DATA_RIFT_TYPE), 0, 3);
     }
 
     public Vec3 center() {
@@ -65,6 +77,7 @@ public class SmallRiftEntity extends Entity {
     @Override
     protected void defineSynchedData() {
         this.entityData.define(DATA_SIZE, 1.3F);
+        this.entityData.define(DATA_RIFT_TYPE, 0);
     }
 
     @Override
@@ -93,9 +106,11 @@ public class SmallRiftEntity extends Entity {
         if (age % 10 == 0) {
             affectPlayers(level, age % 40 == 0);
         }
-        if (r.nextInt(260) == 0) {
-            flare(level, 8.0D, 1.4D, 3.0F);
-            flare = 1.2F;
+        int flareChance = getRiftType() == 3 ? 150 : 260;
+        if (r.nextInt(flareChance) == 0) {
+            flare(level, getRiftType() == 3 ? 11.0D : 8.0D, getRiftType() == 3 ? 2.0D : 1.4D,
+                    getRiftType() == 3 ? 5.0F : 3.0F);
+            flare = getRiftType() == 2 ? 1.5F : 1.2F;
         }
         if (age % 50 == 0) {
             Vec3 c = center();
@@ -121,7 +136,13 @@ public class SmallRiftEntity extends Entity {
                 continue;
             }
             player.addEffect(new MobEffectInstance(ModEffects.RIFT_SICKNESS.get(), 120, 0));
-            if (strong) {
+            if (getRiftType() == 1) {
+                Vec3 pull = c.subtract(player.position());
+                double distance = Math.max(1.0D, pull.length());
+                player.setDeltaMovement(player.getDeltaMovement().add(pull.scale(0.16D / distance)));
+                player.hurtMarked = true;
+            }
+            if (strong || getRiftType() == 2) {
                 player.addEffect(randomEffect(level.random));
             }
         }
@@ -163,14 +184,23 @@ public class SmallRiftEntity extends Entity {
         RandomSource r = this.random;
         Vec3 c = center();
         float s = Math.max(clientSize, 0.2F);
-        for (int i = 0; i < 3; i++) {
+        if (this.level().getNearestPlayer(c.x, c.y, c.z, 64.0D, false) == null || this.tickCount % 2 != 0) {
+            return;
+        }
+        ParticleOptions portalParticle = switch (getRiftType()) {
+            case 1 -> ParticleTypes.REVERSE_PORTAL;
+            case 2 -> ParticleTypes.SOUL;
+            case 3 -> ParticleTypes.SOUL_FIRE_FLAME;
+            default -> ParticleTypes.PORTAL;
+        };
+        for (int i = 0; i < 2; i++) {
             double px = c.x + (r.nextDouble() - 0.5D) * s * 0.9D;
             double py = c.y + (r.nextDouble() - 0.5D) * s * 2.0D;
             double pz = c.z + (r.nextDouble() - 0.5D) * s * 0.9D;
-            this.level().addParticle(ParticleTypes.PORTAL, px, py, pz,
+            this.level().addParticle(portalParticle, px, py, pz,
                     (r.nextDouble() - 0.5D) * 0.6D, (r.nextDouble() - 0.5D) * 0.6D, (r.nextDouble() - 0.5D) * 0.6D);
         }
-        if (r.nextInt(3) == 0) {
+        if (r.nextInt(4) == 0) {
             this.level().addParticle(ParticleTypes.ELECTRIC_SPARK,
                     c.x + (r.nextDouble() - 0.5D) * s, c.y + (r.nextDouble() - 0.5D) * s * 2.0D, c.z + (r.nextDouble() - 0.5D) * s,
                     (r.nextDouble() - 0.5D) * 0.3D, (r.nextDouble() - 0.5D) * 0.3D, (r.nextDouble() - 0.5D) * 0.3D);
