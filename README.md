@@ -54,3 +54,14 @@
 ## Что не проверено
 
 Проект не компилировался и не запускался: в среде, где он писался, нет доступа к серверам Forge и Mojang. Синтаксис Java проверен, JSON валиден, текстуры сгенерированы скриптами из `tools/`. Все названия классов и методов Minecraft взяты по памяти для 1.20.1 с официальными маппингами, поэтому первая сборка может показать ошибки компиляции, их надо будет поправить. Числа баланса (скорость притяжения, радиусы, здоровье босса, темп высасывания блоков) подобраны на глаз, не подгонялись в игре.
+
+## Final battle "Падение Колосса"
+
+Stages: Колосс → Двойник → Парад миров → Побег → Лицо → Парад мёртвых → Тихая комната → Конец света → Сердце разлома → Забвение → FNF-финал.
+Bad ending «Тишина» (world erase, Hunter, rollback to day 0 for loaded chunks) and good ending «Распад».
+
+Commands (op): `/catastrophe battle start [stage]`, `/catastrophe battle stage <stage>`, `/catastrophe battle abort`, `/catastrophe fnf`, `/catastrophe restore` (puts erased chunks back).
+
+FNF: chart is `assets/catastrophes/fnf/chart.json`; drop a new Codename chart into `config/catastrophes/fnf-chart.json` to override without rebuilding.
+Client config: `fnfOffsetMs`, `desktopOverlay` (F10 closes the desktop window), `useSystemUserName`, `fnfDownscroll`, `fnfVolume`.
+Nothing here has been tested in-game yet.
