@@ -1805,7 +1805,15 @@ public final class BattleManager {
         if (rt == null || !c.isBattleControlled()) {
             return;
         }
-        double room = c.getHealth() - rt.floorHp;
+        double floor = rt.floorHp;
+        if (rt.stage == Stage.COLOSSUS && !rt.phaseTransitioning) {
+            if (rt.phase <= 1) {
+                floor = Math.max(floor, c.getMaxHealth() * 0.90D);
+            } else if (rt.phase == 2) {
+                floor = Math.max(floor, c.getMaxHealth() * 0.81D);
+            }
+        }
+        double room = c.getHealth() - floor;
         if (room <= 0.0D) {
             event.setCanceled(true);
         } else if (event.getAmount() > room) {
