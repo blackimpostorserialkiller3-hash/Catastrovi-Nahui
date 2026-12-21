@@ -604,7 +604,10 @@ public class RiftColossusEntity extends Monster {
     private void summonRifts(ServerLevel level, LivingEntity target) {
         RandomSource r = level.random;
         int phase = battleControlled ? getBattlePhase() : phase();
-        int count = phase >= 3 ? 5 : 3;
+        int desired = phase >= 3 ? 5 : 3;
+        int active = level.getEntitiesOfClass(SmallRiftEntity.class,
+                new AABB(target.blockPosition()).inflate(24.0D)).size();
+        int count = Math.min(desired, Math.max(0, 8 - active));
         int riftType = phase >= 3 ? 3 : (phase == 2 ? 1 : 0);
         for (int i = 0; i < count; i++) {
             SmallRiftEntity.spawn(level, new Vec3(target.getX() + (r.nextDouble() - 0.5D) * 14.0D,
