@@ -55,8 +55,23 @@ public class FnfScreen extends Screen {
     private String chartError;
     private boolean puppetRenderFailureLogged;
     private int hitLane = -1;
+    private int fnfPhase = -1;
+    private double phaseChangedAt = -99999.0D;
+    private double lastPlayerHitAt = -99999.0D;
+    private double lastPlayerMissAt = -99999.0D;
+    private double lastOpponentHitAt = -99999.0D;
+    private double lastOpponentMissAt = -99999.0D;
+    private int playerActionLane = -1;
+    private int opponentActionLane = -1;
+    private double cameraKickAt = -99999.0D;
+    private float cameraKickStrength;
+    private long openedAtNanos;
 
     private final boolean[] down = new boolean[4];
+    private final double[] playerHoldStart = {-1.0D, -1.0D, -1.0D, -1.0D};
+    private final double[] playerHoldEnd = {-1.0D, -1.0D, -1.0D, -1.0D};
+    private final double[] opponentHoldStart = {-1.0D, -1.0D, -1.0D, -1.0D};
+    private final double[] opponentHoldEnd = {-1.0D, -1.0D, -1.0D, -1.0D};
     private final long[] pressFlash = new long[4];
     private final double[] oppLit = new double[4];
 
@@ -92,7 +107,8 @@ public class FnfScreen extends Screen {
             return;
         }
         chart = FnfChart.load();
-        startAt = System.nanoTime() + (long) (LEAD_IN_MS * 1.0E6D);
+        openedAtNanos = System.nanoTime();
+        startAt = openedAtNanos + (long) (LEAD_IN_MS * 1.0E6D);
         if (chart.opponent.isEmpty() || chart.player.isEmpty() || chart.endTime <= 0.0D) {
             chartError = "FNF chart is missing or invalid. Check latest.log.";
             finished = true;
@@ -202,6 +218,17 @@ public class FnfScreen extends Screen {
         best.headHit = true;
         best.holding = best.len > 0.0D;
         hitLane = lane;
+        playerActionLane = lane;
+        lastPlayerHitAt = t;
+        if (best.len > 0.0D) {
+            playerHoldStart[lane] = t;
+            playerHoldEnd[lane] = best.time + best.len;
+        } else {
+            playerHoldStart[lane] = -1.0D;
+            playerHoldEnd[lane] = -1.0D;
+        }
+        cameraKickAt = t;
+        cameraKickStrength = bestDt <= 45.0D ? 1.15F : 0.55F;
         if (bestDt <= 45.0D) {
             rate("SICK!!", 0x7FFFFF, 350, 1.0D, 0.05F);
         } else if (bestDt <= 90.0D) {
@@ -228,6 +255,12 @@ public class FnfScreen extends Screen {
     private void miss(FnfChart.Note n) {
         n.state = 2;
         hitLane = -1;
+        playerActionLane = n.lane;
+        lastPlayerMissAt = now();
+        playerHoldStart[n.lane] = -1.0D;
+        playerHoldEnd[n.lane] = -1.0D;
+        cameraKickAt = now();
+        cameraKickStrength = 1.8F;
         combo = 0;
         misses++;
         judged++;
@@ -246,7 +279,7 @@ public class FnfScreen extends Screen {
     public void tick() {
         if (colossus != null) {
             double t = now();
-            colossus.puppetTick(oppUntil > t);
+            colossus.puppetTick(oppUntil > t, oppLane);
         }
         if (puppet != null) {
             puppet.tickCount++;
@@ -285,13 +318,20 @@ public class FnfScreen extends Screen {
         if (!audioStarted || finished) {
             return;
         }
+        updateFNFPhase(t);
         for (FnfChart.Note n : chart.opponent) {
             if (n.state == 0 && n.time <= t) {
                 n.state = 1;
                 oppLane = n.lane;
+                opponentActionLane = n.lane;
+                lastOpponentHitAt = n.time;
                 double end = n.time + Math.max(n.len, 190.0D);
                 oppUntil = Math.max(oppUntil, end);
                 oppLit[n.lane] = end;
+                if (n.len > 0.0D) {
+                    opponentHoldStart[n.lane] = n.time;
+                    opponentHoldEnd[n.lane] = n.time + n.len;
+                }
             } else if (n.time > t) {
                 break;
             }
@@ -303,12 +343,17 @@ public class FnfScreen extends Screen {
                 double end = n.time + n.len;
                 if (t >= end - 20.0D) {
                     n.holding = false;
+                    playerHoldStart[n.lane] = -1.0D;
+                    playerHoldEnd[n.lane] = -1.0D;
                     health = Math.min(1.0F, health + 0.03F);
                     plUntil = Math.max(plUntil, t + 120.0D);
                 } else if (!down[n.lane]) {
                     n.holding = false;
+                    playerHoldStart[n.lane] = -1.0D;
+                    playerHoldEnd[n.lane] = -1.0D;
                     health -= 0.025F;
                     combo = 0;
+                    lastPlayerMissAt = t;
                 } else {
                     plLane = n.lane;
                     plUntil = Math.max(plUntil, t + 120.0D);
@@ -323,6 +368,118 @@ public class FnfScreen extends Screen {
         } else if (t > chart.endTime + 1800.0D) {
             finish(true);
         }
+    }
+
+    private void updateFNFPhase(double t) {
+        int next;
+        if (t < 0.0D) {
+            next = 0;
+        } else {
+            double progress = Mth.clamp(t / Math.max(1.0D, chart.endTime), 0.0D, 1.0D);
+            next = progress < 0.34D ? 1 : (progress < 0.70D ? 2 : 3);
+        }
+        if (next != fnfPhase) {
+            fnfPhase = next;
+            phaseChangedAt = t;
+            cameraKickAt = t;
+            cameraKickStrength = next == 3 ? 3.2F : (next == 2 ? 2.2F : 1.5F);
+            if (colossus != null) {
+                colossus.setForm(next == 3 ? 1 : 0);
+            }
+        }
+    }
+
+    private float phaseProgress(double t) {
+        double start = fnfPhase == 1 ? 0.0D : fnfPhase == 2 ? chart.endTime * 0.34D : chart.endTime * 0.70D;
+        double end = fnfPhase == 1 ? chart.endTime * 0.34D : fnfPhase == 2 ? chart.endTime * 0.70D : chart.endTime;
+        return (float) Mth.clamp((t - start) / Math.max(1.0D, end - start), 0.0D, 1.0D);
+    }
+
+    private String phaseName() {
+        return switch (fnfPhase) {
+            case 1 -> "RIFT AWAKENING";
+            case 2 -> "REALITY FRACTURE";
+            case 3 -> "LAST RESONANCE";
+            default -> "THE LAST SONG";
+        };
+    }
+
+    private int phaseAccent() {
+        return switch (fnfPhase) {
+            case 1 -> 0xFFB078FF;
+            case 2 -> 0xFF59D7FF;
+            case 3 -> 0xFFFF5E9A;
+            default -> 0xFFB078FF;
+        };
+    }
+
+    private void drawPixelIcon(GuiGraphics g, int centerX, int centerY, int size, boolean colossusSide, int expression, float intensity) {
+        int half = Math.max(9, size / 2);
+        int x = centerX - half;
+        int y = centerY - half;
+        int border = colossusSide ? 0xFF9A55FF : 0xFF64E9FF;
+        int panel = colossusSide ? 0xFF170D2A : 0xFF071A28;
+        g.fill(x - 3, y - 3, x + half * 2 + 3, y + half * 2 + 3, 0xFF03030A);
+        g.fill(x - 2, y - 2, x + half * 2 + 2, y + half * 2 + 2, border);
+        g.fill(x, y, x + half * 2, y + half * 2, panel);
+        if (colossusSide) {
+            int face = 0xFF332047;
+            int horn = expression == 2 ? 0xFF4D86A8 : 0xFF8E54C9;
+            g.fill(x + half / 2, y + 3, x + half * 3 / 2, y + half * 2 - 3, face);
+            g.fill(x + 3, y + 3, x + half / 2 + 2, y + half / 2, horn);
+            g.fill(x + half * 3 / 2 - 2, y + 3, x + half * 2 - 3, y + half / 2, horn);
+            g.fill(x + half / 2, y + 1, x + half, y + half + 2, 0xFF080610);
+            int eye = expression == 2 ? 0xFF69DFFF : (expression == 0 ? 0xFFFFB7FF : 0xFFFF4C8E);
+            int eyeY = y + half / 2;
+            if (expression == 1) {
+                g.fill(x + half / 2 - 2, eyeY, x + half / 2 + 5, eyeY + 2, eye);
+                g.fill(x + half + 3, eyeY, x + half + 10, eyeY + 2, eye);
+            } else {
+                g.fill(x + half / 2 - 1, eyeY, x + half / 2 + 5, eyeY + 4, eye);
+                g.fill(x + half + 3, eyeY, x + half + 9, eyeY + 4, eye);
+            }
+            if (expression == 0) {
+                g.fill(x + half - 4, y + half + 6, x + half + 5, y + half + 9, 0xFFFF82D4);
+                g.fill(x + half - 2, y + half + 5, x + half + 3, y + half + 7, 0xFFFFFFFF);
+            } else if (expression == 2) {
+                g.fill(x + half - 5, y + half + 7, x + half + 6, y + half + 9, 0xFF66D7FF);
+            } else {
+                g.fill(x + half - 3, y + half + 6, x + half + 4, y + half + 8, 0xFFBC75FF);
+            }
+            g.fill(x + 1, y + half, x + 4, y + half + 5, 0xFF0A0710);
+            g.fill(x + half * 2 - 4, y + half, x + half * 2 - 1, y + half + 5, 0xFF0A0710);
+        } else {
+            g.fill(x + half / 2 - 2, y + 2, x + half * 3 / 2 + 2, y + half * 2 - 2, 0xFFB67C59);
+            g.fill(x + half / 2 - 2, y + 2, x + half * 3 / 2 + 2, y + half / 2 + 1, 0xFF332A43);
+            g.fill(x + half / 2 - 4, y + 1, x + half / 2 + 3, y + half, 0xFF332A43);
+            g.fill(x + half + 2, y + 1, x + half * 3 / 2 + 4, y + half / 2, 0xFF332A43);
+            int eye = expression == 2 ? 0xFF243A58 : 0xFF151323;
+            if (expression == 2) {
+                g.fill(x + half / 2 - 1, y + half / 2 + 1, x + half / 2 + 6, y + half / 2 + 3, eye);
+                g.fill(x + half + 2, y + half / 2 + 1, x + half + 9, y + half / 2 + 3, eye);
+            } else {
+                g.fill(x + half / 2, y + half / 2 - 1, x + half / 2 + 5, y + half / 2 + 4, eye);
+                g.fill(x + half + 3, y + half / 2 - 1, x + half + 8, y + half / 2 + 4, eye);
+            }
+            if (expression == 0) {
+                g.fill(x + half - 3, y + half + 6, x + half + 4, y + half + 8, 0xFF592C40);
+                g.fill(x + half - 1, y + half + 8, x + half + 2, y + half + 9, 0xFFFFFFFF);
+            } else if (expression == 2) {
+                g.fill(x + half - 2, y + half + 5, x + half + 3, y + half + 10, 0xFF341B34);
+            } else {
+                g.fill(x + half - 2, y + half + 7, x + half + 3, y + half + 9, 0xFF5E3347);
+            }
+        }
+        if (intensity > 0.05F) {
+            int glowAlpha = (int) (intensity * 65.0F);
+            g.fill(x - 1, y - 1, x + half * 2 + 1, y + 1, (glowAlpha << 24) | (border & 0x00FFFFFF));
+        }
+    }
+
+    private int playerExpression(double t) {
+        if ((lastPlayerMissAt > lastPlayerHitAt && t - lastPlayerMissAt < 620.0D) || health < 0.24F) return 2;
+        if (t - lastPlayerHitAt < 280.0D || health > 0.76F) return 0;
+        return 1;
     }
 
     private int accuracyPercent() {
@@ -502,6 +659,7 @@ public class FnfScreen extends Screen {
         update(t);
         g.fillGradient(0, 0, this.width, this.height, 0xFF0A0614, 0xFF1B0F2B);
         drawBackdrop(g, t);
+        drawArenaFrame(g, t);
         if (finished) {
             drawResults(g);
             if ((System.nanoTime() - finishedAt) / 1.0E6D > 4200.0D) {
@@ -509,6 +667,9 @@ public class FnfScreen extends Screen {
             }
             return;
         }
+        float shake = cameraShake(t);
+        g.pose().pushPose();
+        g.pose().translate(shake * (float) Math.sin(t * 0.19D), shake * (float) Math.cos(t * 0.23D), 0.0F);
         try {
             drawPuppets(g, t);
         } catch (Throwable e) {
@@ -523,11 +684,14 @@ public class FnfScreen extends Screen {
         drawStrums(g, t);
         drawNotes(g, t);
         drawHud(g, t);
-        if (!finished && t < -500.0D) {
-            String text = t < -2200.0D ? "Он выбирается наружу..." : "Готовься!";
+        g.pose().popPose();
+        drawPhaseBanner(g, t);
+        drawTopLabels(g, t);
+        if (!audioStarted && t < -500.0D) {
+            String text = t < -2200.0D ? "SOMETHING IS CLIMBING OUT..." : "GET READY";
             g.drawCenteredString(this.font, text, this.width / 2, this.height / 2 - 4, 0xFFE0D0FF);
         }
-        // Results are rendered in a dedicated path above; gameplay rendering has stopped.
+        // Gameplay has stopped while the results card is displayed.
     }
 
     private void drawResults(GuiGraphics g) {
@@ -545,6 +709,8 @@ public class FnfScreen extends Screen {
                 : (rank().equals("B") ? 0xFFFFD078 : 0xFFFF7777));
         g.fill(left, top, left + panelWidth, top + 3, accent);
         g.drawCenteredString(this.font, "FNF — RESULTS", this.width / 2, top + 17, (alpha << 24) | 0xFFFFFF);
+        drawPixelIcon(g, left + 60, top + 78, 54, true, finalWin ? 2 : 0, reveal);
+        drawPixelIcon(g, left + panelWidth - 60, top + 78, 54, false, finalWin ? 0 : 2, reveal);
         g.pose().pushPose();
         g.pose().translate(this.width / 2.0F, top + 92.0F, 0.0F);
         g.pose().scale(4.0F, 4.0F, 1.0F);
@@ -559,18 +725,130 @@ public class FnfScreen extends Screen {
         String outcome = finalWin ? (rank().equals("S") && misses == 0 ? "PERFECT — SECRET PATH UNLOCKED" : "THE COLOSSUS IS FALLING")
                 : "THE COLOSSUS SURVIVES";
         g.drawCenteredString(this.font, outcome, this.width / 2, rowY + 52, (alpha << 24) | (finalWin ? 0xFFB8C8 : 0xFFFF7777));
-        g.drawCenteredString(this.font, "Returning to the battle...", this.width / 2, top + panelHeight - 24,
+        g.drawCenteredString(this.font, "THE RIFT WILL REMEMBER THIS PERFORMANCE", this.width / 2, top + panelHeight - 24,
                 (alpha << 24) | 0xA79BBF);
     }
 
-    private void drawBackdrop(GuiGraphics g, double t) {
-        for (int i = 0; i < 40; i++) {
-            float x = (i * 97 % 211) / 211.0F * this.width;
-            float y = (i * 53 % 173) / 173.0F * this.height;
-            float tw = 0.5F + 0.5F * (float) Math.sin(t * 0.002D + i);
-            int a = (int) (30 + 60 * tw);
-            g.fill((int) x, (int) y, (int) x + 2, (int) y + 2, (a << 24) | 0xC8B4FF);
+    private float cameraShake(double t) {
+        double elapsed = t - cameraKickAt;
+        if (elapsed < 0.0D || elapsed > 260.0D) {
+            return 0.0F;
         }
+        float envelope = (float) (1.0D - elapsed / 260.0D);
+        return cameraKickStrength * envelope * envelope;
+    }
+
+    private void drawBackdrop(GuiGraphics g, double t) {
+        int accent = phaseAccent();
+        int top = fnfPhase == 3 ? 0xFF120615 : (fnfPhase == 2 ? 0xFF06121D : 0xFF0A0717);
+        int bottom = fnfPhase == 3 ? 0xFF2B0924 : (fnfPhase == 2 ? 0xFF071D2A : 0xFF1B0F32);
+        g.fillGradient(0, 0, this.width, this.height, top, bottom);
+        float beat = 0.5F + 0.5F * (float) Math.sin(t * 0.012D);
+        int glow = (int) ((fnfPhase == 3 ? 42 : 26) + beat * (fnfPhase == 3 ? 60 : 38));
+        int glowColor = (glow << 24) | (accent & 0x00FFFFFF);
+        g.fillGradient(0, 0, this.width / 2, this.height, glowColor, 0x00000000);
+        g.fillGradient(this.width / 2, 0, this.width, this.height, 0x00000000, glowColor);
+        // Deep-space star field, seeded by index so it does not shimmer randomly between frames.
+        for (int i = 0; i < 74; i++) {
+            float baseX = (i * 131 % 997) / 997.0F;
+            float baseY = (i * 79 % 613) / 613.0F;
+            float drift = (float) ((t * (0.000006D + (i % 5) * 0.000001D)) % 1.0D);
+            float x = (baseX + drift * (i % 2 == 0 ? 1.0F : -1.0F) + 1.0F) % 1.0F;
+            float y = (baseY + (float) Math.sin(t * 0.00045D + i) * 0.006F) * this.height;
+            float twinkle = 0.45F + 0.55F * (float) Math.sin(t * 0.003D + i * 1.7D);
+            int size = i % 11 == 0 ? 3 : (i % 3 == 0 ? 2 : 1);
+            int alpha = (int) (45 + twinkle * (i % 11 == 0 ? 145 : 95));
+            g.fill((int) (x * this.width), (int) y, (int) (x * this.width) + size,
+                    (int) y + size, (alpha << 24) | 0xE9DFFF);
+        }
+        // Distant rift rings.
+        drawOrbitRing(g, this.width * 0.18F, this.height * 0.47F, this.height * 0.22F, t * 0.00035D, 0x557F39D8);
+        drawOrbitRing(g, this.width * 0.82F, this.height * 0.48F, this.height * 0.18F, -t * 0.00042D, 0x4458D7F8);
+        drawOrbitRing(g, this.width * 0.50F, this.height * 0.44F, this.height * (0.16F + beat * 0.025F),
+                t * 0.0002D, (fnfPhase == 3 ? 0x665F1738 : 0x333B2C77));
+    }
+
+    private void drawOrbitRing(GuiGraphics g, float cx, float cy, float radius, double rotation, int color) {
+        for (int i = 0; i < 56; i++) {
+            double angle = rotation + i * Math.PI * 2.0D / 56.0D;
+            float x = cx + (float) Math.cos(angle) * radius;
+            float y = cy + (float) Math.sin(angle) * radius * 0.62F;
+            int dot = i % 7 == 0 ? 4 : 2;
+            g.fill((int) x, (int) y, (int) x + dot, (int) y + dot, color);
+        }
+    }
+
+    private void drawArenaFrame(GuiGraphics g, double t) {
+        int accent = phaseAccent();
+        int alpha = 35 + (int) (25.0D * (0.5D + 0.5D * Math.sin(t * 0.01D)));
+        int faint = (alpha << 24) | (accent & 0x00FFFFFF);
+        int horizon = (int) (this.height * 0.70F);
+        // Stage horizon and perspective floor.
+        g.fill(0, horizon, this.width, horizon + 1, faint);
+        for (int i = 0; i < 13; i++) {
+            float p = (i + 1) / 13.0F;
+            int y = horizon + (int) (p * p * (this.height - horizon));
+            g.fill(0, y, this.width, y + 1, (int) (alpha * (1.0F - p * 0.55F)) << 24 | (accent & 0x00FFFFFF));
+        }
+        for (int i = -10; i <= 10; i++) {
+            float x = this.width * 0.5F + i * this.width * 0.075F;
+            g.fill((int) (this.width * 0.5F + (x - this.width * 0.5F) * 0.1F), horizon,
+                    (int) x, this.height, (alpha << 24) | (accent & 0x00FFFFFF));
+        }
+        // Two vertical character bays, inset borders and a central rift seam.
+        int left = (int) (this.width * 0.025F);
+        int right = (int) (this.width * 0.975F);
+        g.fill(left, 28, left + 1, this.height - 22, faint);
+        g.fill(right - 1, 28, right, this.height - 22, faint);
+        g.fill(this.width / 2 - 1, 36, this.width / 2 + 1, this.height - 24, 0x223BCAEE);
+        float pulse = 0.5F + 0.5F * (float) Math.sin(t * 0.008D);
+        int seamAlpha = (int) (28 + pulse * 55);
+        for (int i = 0; i < 7; i++) {
+            int y = (int) (this.height * (0.23F + i * 0.075F));
+            int x = this.width / 2 + (int) (Math.sin(t * 0.003D + i * 1.4D) * (10 + i * 3));
+            g.fill(x - 1, y, x + 2, y + 16 + i * 2, (seamAlpha << 24) | (accent & 0x00FFFFFF));
+        }
+        // Thin scanlines give the stage a deliberate arcade-display texture.
+        for (int y = 0; y < this.height; y += 5) {
+            g.fill(0, y, this.width, y + 1, 0x08000000);
+        }
+    }
+
+    private void drawTopLabels(GuiGraphics g, double t) {
+        int accent = phaseAccent();
+        g.fill(0, 0, this.width, 25, 0x9A05030D);
+        g.fill(0, 24, this.width, 26, (0xAA000000) | (accent & 0x00FFFFFF));
+        g.drawString(this.font, "CATASTROPHES // FINAL SHOWDOWN", 12, 8, 0xFFE9DDFF, false);
+        String phase = phaseName();
+        g.drawCenteredString(this.font, phase, this.width / 2, 8, accent);
+        g.drawString(this.font, "THE COLOSSUS  //  VOCALS", 22, 34, 0xFFD2B6FF);
+        String playerLabel = "PLAYER  //  VOCALS";
+        g.drawString(this.font, playerLabel, this.width - this.font.width(playerLabel) - 22, 34, 0xFF9DEEFF);
+        g.drawString(this.font, "RIFT SYNC  " + (fnfPhase <= 0 ? "--" : "PHASE 0" + fnfPhase),
+                this.width - this.font.width("RIFT SYNC  PHASE 03") - 12, 8, 0xFFB7C5D8, false);
+    }
+
+    private void drawPhaseBanner(GuiGraphics g, double t) {
+        if (fnfPhase <= 0 || t - phaseChangedAt < 0.0D || t - phaseChangedAt > 1900.0D) {
+            return;
+        }
+        float elapsed = (float) (t - phaseChangedAt);
+        float fadeIn = Mth.clamp(elapsed / 180.0F, 0.0F, 1.0F);
+        float fadeOut = Mth.clamp((1900.0F - elapsed) / 360.0F, 0.0F, 1.0F);
+        float a = Math.min(fadeIn, fadeOut);
+        int alpha = (int) (205.0F * a);
+        int w = (int) (this.width * 0.50F);
+        int x = (this.width - w) / 2;
+        int y = (int) (this.height * 0.31F + (1.0F - fadeIn) * 24.0F);
+        int accent = phaseAccent();
+        g.fill(x, y, x + w, y + 48, (alpha << 24) | 0x070611);
+        g.fill(x, y, x + w, y + 2, (alpha << 24) | (accent & 0x00FFFFFF));
+        g.fill(x, y + 46, x + w, y + 48, (alpha << 24) | (accent & 0x00FFFFFF));
+        g.drawCenteredString(this.font, "— " + phaseName() + " —", this.width / 2, y + 9,
+                (alpha << 24) | (accent & 0x00FFFFFF));
+        String sub = fnfPhase == 1 ? "THE COLOSSUS IS TESTING YOUR RHYTHM"
+                : (fnfPhase == 2 ? "REALITY IS STARTING TO COME APART" : "NO MORE MERCY. NO MORE SECOND CHANCES.");
+        g.drawCenteredString(this.font, sub, this.width / 2, y + 25, (alpha << 24) | 0xFFE8E0F4);
     }
 
     private void drawLiving(GuiGraphics g, LivingEntity e, int x, int y, int scale, float yaw, float roll) {
@@ -587,21 +865,38 @@ public class FnfScreen extends Screen {
     private void drawPuppets(GuiGraphics g, double t) {
         float intro = (float) Mth.clamp((t + LEAD_IN_MS) / 2600.0D, 0.0D, 1.0D);
         float rise = 1.0F - (1.0F - intro) * (1.0F - intro);
+        float idle = (float) Math.sin(t * 0.0038D);
+        float phaseHeat = fnfPhase == 3 ? 1.0F : (fnfPhase == 2 ? 0.55F : 0.0F);
+
         if (colossus != null) {
             if (overlay != null && overlay.isOpen()) {
                 final double tt = t;
                 final float r = rise;
                 overlay.frame(og -> drawColossus(og, overlay.unitsW(), overlay.unitsH(), tt, 1.0F, true, 0.5F), r);
             } else {
-                drawColossus(g, this.width, this.height, t, rise, intro < 0.7F, 0.09F);
+                drawActorAura(g, this.width * 0.15F, this.height * 0.56F, this.height * (0.23F + phaseHeat * 0.035F),
+                        t, true, fnfPhase);
+                drawColossus(g, this.width, this.height, t, rise, intro < 0.7F, 0.15F);
             }
         }
+
         if (puppet != null) {
-            int scale = Math.max(4, (int) (this.height * 0.40F / 1.8F));
-            int x = (int) (this.width * 0.91F);
-            int y = (int) (this.height * 0.95F);
-            float yaw = 180.0F + 20.0F;
-            float roll = 0.0F;
+            int scale = Math.max(4, (int) (this.height * 0.46F / 1.8F));
+            float enter = Mth.clamp((float) ((System.nanoTime() - openedAtNanos) / 1.0E9D / 1.15D), 0.0F, 1.0F);
+            enter = enter * enter * (3.0F - 2.0F * enter);
+            int x = (int) (this.width * (1.07F - enter * 0.16F));
+            int y = (int) (this.height * 0.955F);
+            double hitAge = t - lastPlayerHitAt;
+            double missAge = t - lastPlayerMissAt;
+            float sing = hitAge >= 0.0D && hitAge < 300.0D
+                    ? (float) Math.sin(Math.PI * Mth.clamp((float) (hitAge / 300.0D), 0.0F, 1.0F)) : 0.0F;
+            float hurt = missAge >= 0.0D && missAge < 620.0D
+                    ? (float) Math.sin(Math.PI * Mth.clamp((float) (missAge / 620.0D), 0.0F, 1.0F)) : 0.0F;
+            float bob = idle * 2.8F + (float) Math.sin(t * 0.013D) * 1.2F;
+            y -= (int) (bob + sing * 18.0F - hurt * 10.0F);
+            float yaw = 198.0F + (float) Math.sin(t * 0.0017D) * 4.0F;
+            float roll = (float) Math.sin(t * 0.0021D) * 0.018F;
+            float pitch = 0.0F;
             puppet.setPose(Pose.STANDING);
             puppet.setShiftKeyDown(false);
             puppet.hurtTime = 0;
@@ -609,66 +904,105 @@ public class FnfScreen extends Screen {
             puppet.oAttackAnim = 0.0F;
             puppet.setXRot(0.0F);
             puppet.xRotO = 0.0F;
-            boolean missed = plMissUntil > t;
-            if (plUntil > t) {
-                switch (plLane) {
+            if (hitAge >= 0.0D && hitAge < 300.0D) {
+                switch (playerActionLane) {
                     case 0 -> {
-                        yaw = 180.0F + 62.0F;
-                        roll = -0.1F;
-                        puppet.attackAnim = 0.35F;
-                        puppet.oAttackAnim = 0.35F;
+                        yaw += 48.0F * sing;
+                        roll -= 0.16F * sing;
+                        puppet.attackAnim = 0.72F * sing;
                     }
                     case 1 -> {
                         puppet.setPose(Pose.CROUCHING);
                         puppet.setShiftKeyDown(true);
-                        puppet.attackAnim = 0.2F;
-                        puppet.oAttackAnim = 0.2F;
+                        pitch = 18.0F * sing;
+                        puppet.attackAnim = 0.45F * sing;
                     }
                     case 2 -> {
-                        y -= (int) (this.height * 0.035F);
-                        puppet.setXRot(-35.0F);
-                        puppet.xRotO = -35.0F;
-                        puppet.attackAnim = 0.5F;
-                        puppet.oAttackAnim = 0.5F;
+                        pitch = -38.0F * sing;
+                        y -= (int) (this.height * 0.035F * sing);
+                        puppet.attackAnim = 0.9F * sing;
+                    }
+                    case 3 -> {
+                        yaw -= 44.0F * sing;
+                        roll += 0.15F * sing;
+                        puppet.attackAnim = 0.72F * sing;
                     }
                     default -> {
-                        yaw = 180.0F - 30.0F;
-                        roll = 0.1F;
-                        puppet.attackAnim = 0.35F;
-                        puppet.oAttackAnim = 0.35F;
                     }
                 }
             }
-            if (missed) {
-                puppet.hurtTime = 10;
+            if (missAge >= 0.0D && missAge < 620.0D) {
+                yaw += (playerActionLane == 0 ? -18.0F : 18.0F) * hurt;
+                roll += (float) Math.sin(missAge * 0.05D) * 0.10F * hurt;
+                pitch += 22.0F * hurt;
+                puppet.hurtTime = Math.max(1, (int) ((1.0D - missAge / 620.0D) * 10.0D));
                 puppet.hurtDuration = 10;
-                roll += (float) Math.sin(t * 0.06D) * 0.05F;
             }
+            puppet.oAttackAnim = puppet.attackAnim;
+            puppet.setXRot(pitch);
+            puppet.xRotO = pitch;
+            drawActorAura(g, this.width * 0.86F, this.height * 0.58F, this.height * 0.19F, t, false, fnfPhase);
             drawLiving(g, puppet, x, y, scale, yaw, roll);
         }
     }
 
+    private void drawActorAura(GuiGraphics g, float cx, float cy, float radius, double t, boolean boss, int phase) {
+        int color = boss ? 0xFFB05CFF : 0xFF5CEBFF;
+        float pulse = 0.5F + 0.5F * (float) Math.sin(t * (0.004D + phase * 0.001D));
+        for (int i = 0; i < 3; i++) {
+            float r = radius * (0.72F + i * 0.16F + pulse * 0.035F);
+            for (int j = 0; j < 32; j++) {
+                double a = j * Math.PI * 2.0D / 32.0D + t * (boss ? 0.00045D : -0.00055D);
+                float x = cx + (float) Math.cos(a) * r;
+                float y = cy + (float) Math.sin(a) * r * 0.48F;
+                int alpha = 18 + (int) (pulse * 30.0F) + (i == 0 ? 16 : 0);
+                int size = j % 4 == 0 ? 4 : 2;
+                g.fill((int) x, (int) y, (int) x + size, (int) y + size,
+                        (alpha << 24) | (color & 0x00FFFFFF));
+            }
+        }
+        for (int i = 0; i < 8; i++) {
+            double a = t * 0.0011D + i * Math.PI / 4.0D;
+            float r = radius * (0.62F + (float) Math.sin(t * 0.002D + i) * 0.04F);
+            float x = cx + (float) Math.cos(a) * r;
+            float y = cy + (float) Math.sin(a) * r * 0.48F;
+            g.fill((int) x - 2, (int) y - 2, (int) x + 3, (int) y + 3, 0xAAFFFFFF);
+        }
+    }
+
     private void drawColossus(GuiGraphics g, float w, float h, double t, float rise, boolean hands, float xFrac) {
-        int scale = Math.max(4, (int) (h * 0.60F / 11.5F));
+        int scale = Math.max(4, (int) (h * (0.70F + Math.max(0, fnfPhase - 1) * 0.035F) / 11.5F));
         int x = (int) (w * xFrac);
-        int baseY = (int) (h * 0.97F);
-        int y = baseY + (int) ((1.0F - rise) * h * 0.9F);
-        float roll = 0.0F;
-        float yaw = 180.0F - 22.0F;
-        if (oppUntil > t) {
-            roll = (oppLane == 0 ? 0.12F : oppLane == 3 ? -0.12F : 0.0F) + (float) Math.sin(t * 0.09D) * 0.03F;
-            if (oppLane == 1) {
-                y += (int) (h * 0.03F);
-            }
-            if (oppLane == 2) {
-                y -= (int) (h * 0.03F);
-            }
-        } else {
-            roll = (float) Math.sin(t * 0.004D) * 0.015F;
+        int baseY = (int) (h * 0.98F);
+        double oppAge = t - lastOpponentHitAt;
+        double missAge = t - lastOpponentMissAt;
+        float sing = oppAge >= 0.0D && oppAge < 280.0D
+                ? (float) Math.sin(Math.PI * Mth.clamp((float) (oppAge / 280.0D), 0.0F, 1.0F)) : 0.0F;
+        float recoil = missAge >= 0.0D && missAge < 600.0D
+                ? (float) Math.sin(Math.PI * Mth.clamp((float) (missAge / 600.0D), 0.0F, 1.0F)) : 0.0F;
+        float idle = (float) Math.sin(t * 0.0028D);
+        float phaseHeat = fnfPhase == 3 ? 1.0F : (fnfPhase == 2 ? 0.55F : 0.0F);
+        float lunge = sing * (fnfPhase == 3 ? 38.0F : 24.0F);
+        int y = baseY + (int) ((1.0F - rise) * h * 0.9F + idle * 2.5F - lunge + recoil * 12.0F);
+        float roll = idle * 0.022F + (float) Math.sin(t * 0.009D) * 0.01F;
+        float yaw = 158.0F - 22.0F * sing;
+        if (oppAge >= 0.0D && oppAge < 280.0D) {
+            if (opponentActionLane == 0) roll += 0.18F * sing;
+            if (opponentActionLane == 3) roll -= 0.18F * sing;
+            if (opponentActionLane == 1) y += (int) (h * 0.025F * sing);
+            if (opponentActionLane == 2) y -= (int) (h * 0.035F * sing);
+        }
+        if (recoil > 0.0F) {
+            yaw += 16.0F * recoil;
+            roll += (float) Math.sin(missAge * 0.05D) * 0.07F * recoil;
         }
         drawLiving(g, colossus, x, y, scale, yaw, roll);
         if (hands) {
             drawHands(g, x, (int) w, (int) h, rise < 0.99F ? rise * 0.7F : 1.0F);
+        }
+        float phasePulse = 1.0F + phaseHeat * 0.2F;
+        if (phasePulse > 1.0F) {
+            drawOrbitRing(g, x, h * 0.57F, h * 0.25F * phasePulse, t * 0.0011D, 0x55B85CFF);
         }
     }
 
@@ -699,17 +1033,61 @@ public class FnfScreen extends Screen {
         float s = laneSize();
         float y = strumY();
         long ns = System.nanoTime();
+        int phase = phaseAccent();
         for (int lane = 0; lane < 4; lane++) {
             float ox = laneX(true, lane);
             boolean lit = oppLit[lane] > t;
-            arrow(bb, m, ox, y, s * 1.08F, lane, lit ? 0xFF7A2BD6 : 0xFF3A2A55);
-            arrow(bb, m, ox, y, s * 0.94F, lane, lit ? 0xFF140822 : 0x90100818);
+            int laneTone = lane == 0 ? 0xFFB85CFF : (lane == 1 ? 0xFF9A5DFF : (lane == 2 ? 0xFFE09BFF : 0xFFFF5DB0));
+            rect(bb, m, ox - s * 0.62F, y - s * 0.70F, ox + s * 0.62F, y + s * 0.70F,
+                    lit ? 0x443C1B69 : 0x24180F2A);
+            arrow(bb, m, ox, y, s * 1.20F, lane, lit ? 0xAA9C5CFF : 0x663D2A59);
+            arrow(bb, m, ox, y, s * 1.08F, lane, lit ? laneTone : 0xFF4C336B);
+            arrow(bb, m, ox, y, s * 0.92F, lane, lit ? 0xFF100A1D : 0xCC100A1D);
             float px = laneX(false, lane);
             boolean pressed = down[lane] || (ns - pressFlash[lane]) < 90_000_000L;
-            arrow(bb, m, px, y, s * 1.08F, lane, 0xFF8A8A9A);
-            arrow(bb, m, px, y, s * 0.94F, lane, pressed ? 0xFF000000 | LANE_COLOR[lane] : 0xA0181820);
+            rect(bb, m, px - s * 0.62F, y - s * 0.70F, px + s * 0.62F, y + s * 0.70F,
+                    pressed ? 0x5545D6FF : 0x22121C2B);
+            arrow(bb, m, px, y, s * 1.20F, lane, pressed ? 0xAA5CEBFF : 0x665A6879);
+            arrow(bb, m, px, y, s * 1.08F, lane, pressed ? 0xFF7CF5FF : 0xFF76879B);
+            arrow(bb, m, px, y, s * 0.92F, lane, pressed ? (0xFF000000 | LANE_COLOR[lane]) : 0xDD10151E);
+            if (pressed) {
+                star(bb, m, px, y, s * 0.16F, (float) (t * 0.009D), 0xAAFFFFFF);
+            }
         }
         end(bb);
+
+        for (int lane = 0; lane < 4; lane++) {
+            boolean playerHold = down[lane] && playerHoldEnd[lane] > t;
+            boolean opponentHold = opponentHoldEnd[lane] > t && opponentHoldStart[lane] >= 0.0D;
+            if (playerHold) {
+                drawHoldCover(g, laneX(false, lane), y, s, lane, t, false);
+            }
+            if (opponentHold) {
+                drawHoldCover(g, laneX(true, lane), y, s, lane, t, true);
+            }
+        }
+    }
+
+    /** Procedural V-Slice-inspired hold cover: a framed receptor cap that pulses while a sustain is held. */
+    private void drawHoldCover(GuiGraphics g, float cx, float cy, float size, int lane, double t, boolean opponent) {
+        double start = opponent ? opponentHoldStart[lane] : playerHoldStart[lane];
+        double end = opponent ? opponentHoldEnd[lane] : playerHoldEnd[lane];
+        float held = (float) Mth.clamp((t - start) / Math.max(1.0D, end - start), 0.0D, 1.0D);
+        float pulse = 0.5F + 0.5F * (float) Math.sin(t * 0.018D + lane);
+        int accent = opponent ? 0xFFB26CFF : 0xFF68EAFF;
+        int outer = (int) (100 + pulse * 95);
+        int color = (outer << 24) | (accent & 0x00FFFFFF);
+        float w = size * (0.78F + pulse * 0.08F);
+        float h = size * 0.73F;
+        g.fill((int) (cx - w), (int) (cy - h), (int) (cx + w), (int) (cy + h), 0x88070412);
+        g.fill((int) (cx - w), (int) (cy - h), (int) (cx + w), (int) (cy - h + 3), color);
+        g.fill((int) (cx - w), (int) (cy + h - 3), (int) (cx + w), (int) (cy + h), color);
+        g.fill((int) (cx - w), (int) (cy - h), (int) (cx - w + 3), (int) (cy + h), color);
+        g.fill((int) (cx + w - 3), (int) (cy - h), (int) (cx + w), (int) (cy + h), color);
+        int sweepX = (int) (cx - w + (w * 2.0F) * held);
+        g.fill(sweepX - 2, (int) (cy - h + 5), sweepX + 2, (int) (cy + h - 5), 0xCCFFFFFF);
+        g.fill((int) (cx - size * 0.42F), (int) (cy - 2), (int) (cx + size * 0.42F), (int) (cy + 2),
+                (0xAA << 24) | (accent & 0x00FFFFFF));
     }
 
     private void drawNotes(GuiGraphics g, double t) {
@@ -739,14 +1117,20 @@ public class FnfScreen extends Screen {
                     continue;
                 }
                 float x = laneX(opp, n.lane);
-                float w = s * 0.18F;
-                int color;
-                if (opp) {
-                    color = 0xFF2A1048;
-                } else {
-                    color = (n.state == 2 ? 0x70000000 : 0xFF000000) | LANE_COLOR[n.lane];
-                }
-                rect(bb, m, x - w, Math.min(y0, y1), x + w, Math.max(y0, y1), color);
+                float w = s * 0.20F;
+                float top = Math.min(y0, y1);
+                float bottom = Math.max(y0, y1);
+                int color = opp ? 0xFF7544B4 : LANE_COLOR[n.lane];
+                rect(bb, m, x - w * 1.75F, top, x + w * 1.75F, bottom,
+                        opp ? 0x335C38A8 : 0x332FE4FF);
+                rect(bb, m, x - w, top, x + w, bottom,
+                        (opp ? 0xDD1B1031 : 0xDD0D1B27));
+                rect(bb, m, x - w * 0.38F, top + 2.0F, x + w * 0.38F, bottom - 2.0F,
+                        (opp ? 0xCCB67BFF : 0xCC7CF5FF));
+                rect(bb, m, x - w, top, x + w, top + Math.max(4.0F, s * 0.12F),
+                        opp ? 0xFFB67BFF : 0xFF7CF5FF);
+                rect(bb, m, x - w, bottom - Math.max(4.0F, s * 0.12F), x + w, bottom,
+                        opp ? 0xFF7544B4 : 0xFF3AA9E5);
             }
         }
         // note heads
@@ -770,11 +1154,13 @@ public class FnfScreen extends Screen {
                 if (opp) {
                     float jx = (float) (((n.hashCode() ^ frame * 31) & 7) - 3.5F) * 0.5F;
                     float jy = (float) ((((n.hashCode() >> 3) ^ frame * 17) & 7) - 3.5F) * 0.5F;
-                    arrow(bb, m, x + jx * 0.4F, y + jy * 0.4F, s * 1.08F, n.lane, 0xFF7A2BD6);
-                    arrow(bb, m, x + jx * 0.4F, y + jy * 0.4F, s * 0.94F, n.lane, 0xFF050008);
+                    arrow(bb, m, x + jx * 0.4F, y + jy * 0.4F, s * 1.30F, n.lane, 0x557A2BD6);
+                    arrow(bb, m, x + jx * 0.4F, y + jy * 0.4F, s * 1.08F, n.lane, 0xFFB879FF);
+                    arrow(bb, m, x + jx * 0.4F, y + jy * 0.4F, s * 0.94F, n.lane, 0xFF080412);
                 } else {
                     int a = n.state == 2 ? 0x60000000 : 0xFF000000;
-                    arrow(bb, m, x, y, s * 1.08F, n.lane, a);
+                    arrow(bb, m, x, y, s * 1.28F, n.lane, 0x554CEBFF);
+                    arrow(bb, m, x, y, s * 1.08F, n.lane, 0xFFF0F5FF);
                     arrow(bb, m, x, y, s * 0.94F, n.lane, a | LANE_COLOR[n.lane]);
                 }
             }
@@ -801,58 +1187,91 @@ public class FnfScreen extends Screen {
         end(bb);
     }
 
+    private float iconSizeForBar() {
+        return Math.min(31.0F, this.height * 0.045F);
+    }
+
     private void drawHud(GuiGraphics g, double t) {
         int w = this.width;
         int h = this.height;
         boolean down = ClientConfig.FNF_DOWNSCROLL.get();
-        int barY = down ? 10 : h - 18;
-        int x0 = (int) (w * 0.28F);
-        int x1 = (int) (w * 0.72F);
-        g.fill(x0 - 2, barY - 2, x1 + 2, barY + 10, 0xFF000000);
-        g.fill(x0, barY, x1, barY + 8, 0xFF3A1060);
-        int split = x1 - (int) ((x1 - x0) * Mth.clamp(health, 0.0F, 1.0F));
-        g.fill(split, barY, x1, barY + 8, 0xFF40E0FF);
-        g.fill(x0, barY, split, barY + 8, 0xFF7A2BD6);
-        double progress = Mth.clamp(t / (chart.endTime + 1800.0D), 0.0D, 1.0D);
-        g.fill(0, down ? h - 3 : 0, (int) (w * progress), down ? h : 3, 0xFFB07CFF);
-        int acc = judged == 0 ? 100 : (int) Math.round(accuracyPoints / judged * 100.0D);
-        String info = "Счёт: " + score + "   Комбо: " + combo + "   Промахи: " + misses + "   Точность: " + acc + "%";
-        g.drawCenteredString(this.font, info, w / 2, barY + (down ? 14 : -12), 0xFFE0D8FF);
+        int barY = 40;
+        int x0 = (int) (w * 0.27F);
+        int x1 = (int) (w * 0.73F);
+        int barW = x1 - x0;
+        float healthValue = Mth.clamp(health, 0.0F, 1.0F);
+        int split = x0 + (int) ((1.0F - healthValue) * barW);
+        int accent = phaseAccent();
+
+        g.fill(x0 - 3, barY - 3, x1 + 3, barY + 15, 0xFF02030A);
+        g.fill(x0 - 1, barY - 1, x1 + 1, barY + 13, 0xFF7B5A9A);
+        g.fill(x0, barY, x1, barY + 12, 0xFF12101E);
+        g.fill(x0, barY, split, barY + 12, 0xFF8B43C8);
+        g.fill(split, barY, x1, barY + 12, 0xFF37BFD9);
+        g.fill(x0, barY, split, barY + 2, 0xFFC78DFF);
+        g.fill(split, barY, x1, barY + 2, 0xFF9BFFFF);
+        for (int i = 1; i < 24; i++) {
+            int x = x0 + i * barW / 24;
+            g.fill(x, barY + 1, x + 1, barY + 11, 0x44303050);
+        }
+        float iconXPlayer = Mth.clamp(split + iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
+        float iconXBoss = Mth.clamp(split - iconSizeForBar() * 0.78F, x0 + 16.0F, x1 - 16.0F);
+        int portraitY = barY + 6;
+        float iconSize = iconSizeForBar();
+        drawPixelIcon(g, (int) iconXBoss, portraitY, (int) iconSize,
+                true, colossusExpression(t), 0.35F + (1.0F - healthValue) * 0.6F);
+        drawPixelIcon(g, (int) iconXPlayer, portraitY, (int) iconSize,
+                false, playerExpression(t), 0.35F + healthValue * 0.6F);
+        g.fill(0, h - 4, (int) (w * Mth.clamp(t / Math.max(1.0D, chart.endTime), 0.0D, 1.0D)),
+                h, (0xCC000000) | (accent & 0x00FFFFFF));
+
+        String info = "SCORE  " + score + "    COMBO  " + combo + "    MISSES  " + misses;
+        g.fill((int) (w * 0.28F), h - 23, (int) (w * 0.72F), h - 5, 0x99070612);
+        g.drawCenteredString(this.font, info, w / 2, h - 19, 0xFFE8E0F4);
+        String accText = accuracyPercent() + "%  ACC";
+        g.drawString(this.font, accText, 12, down ? h - 20 : h - 19, 0xFFB7F7FF);
+        g.drawString(this.font, rank() + " RANK", w - this.font.width(rank() + " RANK") - 12,
+                down ? h - 20 : h - 19, accent);
+
         if (hitLane >= 0 && t - judgeAt < 360.0D) {
             float pulse = 1.0F - (float) (t - judgeAt) / 360.0F;
             BufferBuilder burst = begin();
             Matrix4f matrix = g.pose().last().pose();
-            float radius = laneSize() * (0.28F + (1.0F - pulse) * 0.45F);
+            float radius = laneSize() * (0.32F + (1.0F - pulse) * 0.72F);
             star(burst, matrix, laneX(false, hitLane), strumY(), radius,
-                    (float) (t * 0.006D), ((int) (pulse * 210.0F) << 24) | (judgeColor & 0x00FFFFFF));
+                    (float) (t * 0.006D), ((int) (pulse * 220.0F) << 24) | (judgeColor & 0x00FFFFFF));
             end(burst);
         }
         if (t - judgeAt < 700.0D && !judge.isEmpty()) {
             float fade = (float) (1.0D - (t - judgeAt) / 700.0D);
             int a = (int) (255 * Mth.clamp(fade * 2.0F, 0.0F, 1.0F));
             g.pose().pushPose();
-            g.pose().translate(laneX(false, 1) + laneSize() * 0.6F, h * 0.5F - (float) (t - judgeAt) * 0.02F, 0.0F);
-            g.pose().scale(2.0F, 2.0F, 1.0F);
+            g.pose().translate(laneX(false, 1) + laneSize() * 0.6F, h * 0.50F - (float) (t - judgeAt) * 0.02F, 0.0F);
+            g.pose().scale(2.25F, 2.25F, 1.0F);
             g.drawCenteredString(this.font, judge, 0, 0, (a << 24) | judgeColor);
             g.pose().popPose();
         }
-        if (finished) {
-            return;
-        }
         if (plMissUntil > t) {
-            int flash = (int) (55.0D * Mth.clamp((plMissUntil - t) / 420.0D, 0.0D, 1.0D));
+            int flash = (int) (75.0D * Mth.clamp((plMissUntil - t) / 420.0D, 0.0D, 1.0D));
             int red = (flash << 24) | 0xFF2020;
-            g.fill(0, 0, w, 3, red);
-            g.fill(0, h - 3, w, h, red);
+            g.fill(0, 0, w, 4, red);
+            g.fill(0, h - 4, w, h, red);
         }
         if (maxCombo >= 10 && combo >= 10 && t - judgeAt < 700.0D) {
-            float scale = combo >= 50 ? 1.65F : (combo >= 25 ? 1.35F : 1.0F);
+            float scale = combo >= 50 ? 1.85F : (combo >= 25 ? 1.5F : 1.15F);
             g.pose().pushPose();
-            g.pose().translate(laneX(false, 1), h / 2.0F + 26.0F, 0.0F);
+            g.pose().translate(laneX(false, 1), h / 2.0F + 28.0F, 0.0F);
             g.pose().scale(scale, scale, 1.0F);
-            int glow = combo >= 50 ? 0xFFFFD078 : 0xFFFFFFFF;
+            int glow = combo >= 50 ? 0xFFFFD078 : (combo >= 25 ? 0xFF8EFFFF : 0xFFFFFFFF);
             g.drawCenteredString(this.font, combo + "x COMBO", 0, 0, glow);
             g.pose().popPose();
         }
+    }
+
+    private int colossusExpression(double t) {
+        if (t - lastOpponentHitAt < 280.0D) return 0;
+        if (health < 0.28F) return 0;
+        if (health > 0.76F) return 2;
+        return 1;
     }
 }

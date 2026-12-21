@@ -89,6 +89,8 @@ public class RiftColossusEntity extends Monster {
     private int screamTicks;
     private int animationTicks;
     private int slamTicks;
+    private int puppetSingTicks;
+    private int puppetActionLane = -1;
 
     private boolean battleControlled;
     private boolean passive;
@@ -289,13 +291,37 @@ public class RiftColossusEntity extends Monster {
         this.playSound(SoundEvents.ENDER_DRAGON_GROWL, 10.0F, 0.35F);
     }
 
-    /** Client-only puppet used by the FNF screen: advances the idle/jaw animation without being in a world. */
+    /** Client-only puppet used by the FNF screen: advances its own form, vocals and mouth animation. */
     public void puppetTick(boolean open) {
+        puppetTick(open, 0);
+    }
+
+    public void puppetTick(boolean open, int lane) {
         this.tickCount++;
         formTO = formT;
+        float formGoal = this.getForm() == 1 ? 1.0F : 0.0F;
+        float formDelta = Mth.clamp(formGoal - formT, -0.035F, 0.035F);
+        formT += formDelta;
+        if (open) {
+            puppetSingTicks = 10;
+            puppetActionLane = Mth.clamp(lane, 0, 3);
+        } else if (puppetSingTicks > 0) {
+            puppetSingTicks--;
+            if (puppetSingTicks == 0) {
+                puppetActionLane = -1;
+            }
+        }
         jawO = jaw;
         float goal = open ? 1.0F : 0.12F + 0.1F * Mth.sin(this.tickCount * 0.17F);
         jaw += (goal - jaw) * 0.35F;
+    }
+
+    public float getPuppetSingAmount(float partialTick) {
+        return Mth.clamp((puppetSingTicks - partialTick) / 10.0F, 0.0F, 1.0F);
+    }
+
+    public int getPuppetActionLane() {
+        return puppetActionLane;
     }
 
     public void setFormNow(int form) {
