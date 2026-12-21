@@ -21,11 +21,18 @@ public class BattleEvents {
         if (event.phase != TickEvent.Phase.END || event.side != LogicalSide.SERVER) {
             return;
         }
-        if (!(event.level instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) {
+        if (!(event.level instanceof ServerLevel level)) {
             return;
         }
-        ChunkJournal.tickTasks(level);
-        ChunkJournal.tickRecording(level);
+        boolean overworld = level.dimension() == Level.OVERWORLD;
+        boolean riftDimension = level.dimension() == RiftDimension.KEY;
+        if (!overworld && !riftDimension) {
+            return;
+        }
+        if (overworld) {
+            ChunkJournal.tickTasks(level);
+            ChunkJournal.tickRecording(level);
+        }
         if (com.catastrophes.Config.BATTLE_ENABLED.get() || BattleManager.isActive()) {
             BattleManager.tick(level);
         }

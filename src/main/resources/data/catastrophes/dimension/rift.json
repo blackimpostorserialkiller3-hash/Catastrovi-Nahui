@@ -1,0 +1,18 @@
+{
+  "type": "catastrophes:rift_type",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "minecraft:the_void",
+      "features": false,
+      "lakes": false,
+      "layers": [
+        {
+          "block": "minecraft:air",
+          "height": 0
+        }
+      ],
+      "structure_overrides": []
+    }
+  }
+}
