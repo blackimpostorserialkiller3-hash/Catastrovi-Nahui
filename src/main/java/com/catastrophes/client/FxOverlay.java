@@ -1,7 +1,9 @@
 package com.catastrophes.client;
 
 import com.catastrophes.CatastrophesMod;
+import com.mojang.math.Axis;
 import java.util.List;
+import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -155,6 +157,8 @@ public final class FxOverlay {
         float fadeOut = Mth.clamp(cinematicLeft / 14.0F, 0.0F, 1.0F);
         int alpha = (int) (210.0F * Math.min(fadeIn, fadeOut));
         int bars = Math.max(12, (int) (h * 0.085F * Math.min(1.0F, fadeIn * 2.0F)));
+        float progress = Mth.clamp(elapsed / Math.max(1.0F, cinematicTotal), 0.0F, 1.0F);
+        drawStageMotif(g, w, h, elapsed, progress, (int) (125.0F * Math.min(fadeIn, fadeOut)));
         int black = (alpha << 24) | 0x05030B;
         int accent = ((alpha * 3 / 4) << 24) | (cinematicAccent & 0x00FFFFFF);
         g.fill(0, 0, w, bars, black);
@@ -167,6 +171,61 @@ public final class FxOverlay {
                 g.drawCenteredString(mc.font, cinematicSubtitle, w / 2, h / 2 + 2, (alpha << 24) | (cinematicAccent & 0x00FFFFFF));
             }
         }
+    }
+
+    /** Per-stage motion graphic shown beneath the letterbox title card. */
+    private static void drawStageMotif(GuiGraphics g, int w, int h, float elapsed, float progress, int alpha) {
+        if (alpha <= 0 || cinematicTitle.isEmpty()) return;
+        String title = cinematicTitle.toLowerCase(Locale.ROOT);
+        int glow = (Mth.clamp(alpha, 0, 150) << 24) | (cinematicAccent & 0x00FFFFFF);
+        int white = (Mth.clamp(alpha + 28, 0, 180) << 24) | 0x00FFFFFF;
+        float pulse = 0.5F + 0.5F * Mth.sin(elapsed * 0.12F);
+        int cx = w / 2, cy = h / 2;
+        if (title.contains("mirror")) {
+            for (int i = 0; i < 13; i++) {
+                float x = i * w / 13.0F + Mth.sin(elapsed * 0.035F + i) * 24.0F;
+                float y = i * h / 13.0F + Mth.cos(elapsed * 0.027F + i * 1.7F) * 20.0F;
+                g.pose().pushPose(); g.pose().translate(x, y, 0.0F);
+                g.pose().mulPose(Axis.ZP.rotationDegrees(i * 19.0F + elapsed * 0.08F));
+                g.fill(-4, -24, 4, 24, glow); g.fill(-2, -17, 2, 17, white); g.pose().popPose();
+            }
+        } else if (title.contains("world")) {
+            drawRing(g,cx,cy,h*(0.17F+pulse*0.035F),elapsed*0.002F,glow);
+            drawRing(g,cx,cy,h*0.28F,-elapsed*0.0017F,white);
+            for(int i=0;i<6;i++){float a=elapsed*0.012F+i*Mth.TWO_PI/6.0F;int x=(int)(cx+Mth.cos(a)*h*0.29F);int y=(int)(cy+Mth.sin(a)*h*0.17F);g.fill(x-16,y-24,x+16,y+24,glow);g.fill(x-11,y-20,x+11,y+20,0x66030A16);}
+        } else if (title.contains("look back") || title.contains("escape")) {
+            for(int i=0;i<22;i++){float width=w*(0.18F+(i%5)*0.07F);int y=(int)((i*37%Math.max(1,h))+Mth.sin(elapsed*0.08F+i)*12.0F);int x=(int)(progress<0.5F?w-width:(w-width)*0.35F);g.fill(x,y,x+(int)width,y+(i%4==0?3:1),glow);}
+        } else if (title.contains("face")) {
+            int fw=(int)(h*(0.30F+pulse*0.025F)),fh=(int)(h*0.38F),x=cx-fw/2,y=cy-fh/2;
+            g.fill(x,y,x+fw,y+fh,white);
+            g.fill(x+fw/5,y+fh/3,x+fw*2/5,y+fh/3+8,(alpha<<24)|0x00080A18);
+            g.fill(x+fw*3/5,y+fh/3,x+fw*4/5,y+fh/3+9,(alpha<<24)|0x00FF243F);
+            g.fill(x+fw/3,y+fh*2/3,x+fw*2/3,y+fh*2/3+10+(int)(pulse*18),(alpha<<24)|0x00100611);
+            for(int i=0;i<7;i++){int yy=y+i*fh/7;g.fill(0,yy,w,yy+1,glow);}
+        } else if (title.contains("dead")) {
+            for(int i=0;i<9;i++){int x=(int)(i*w/9.0F+Mth.sin(elapsed*0.02F+i)*18.0F);int y=(int)(h*(0.30F+(i%3)*0.11F+Mth.sin(elapsed*0.018F+i*1.8F)*0.04F));g.fill(x-6,y-18,x+6,y-6,white);g.fill(x-10,y-5,x+10,y+25,glow);}
+        } else if (title.contains("quiet")) {
+            int r=(int)(h*(0.12F+pulse*0.02F));drawRing(g,cx,cy,r,elapsed*0.0015F,white);
+            g.fillGradient(cx-r,cy-r,cx+r,cy+r,(alpha/2<<24)|0x00FFD5A0,0x00000000);
+        } else if (title.contains("end of the world")) {
+            for(int i=0;i<17;i++){float x=i*w/17.0F,y=i*h/17.0F;g.pose().pushPose();g.pose().translate(x,y,0.0F);g.pose().mulPose(Axis.ZP.rotationDegrees(34.0F));int len=36+(i%4)*18;g.fill(-2,-len,2,len,glow);g.pose().popPose();}
+        } else if (title.contains("heart")) {
+            drawRing(g,cx,cy,h*(0.14F+pulse*0.03F),elapsed*0.004F,white);
+            for(int i=0;i<4;i++){float a=i*Mth.HALF_PI+elapsed*0.0015F;int x=(int)(cx+Mth.cos(a)*w*0.48F),y=(int)(cy+Mth.sin(a)*h*0.35F);g.fill(Math.min(cx,x),Math.min(cy,y),Math.max(cx,x)+2,Math.max(cy,y)+2,glow);}g.fill(cx-9,cy-9,cx+9,cy+9,white);
+        } else if (title.contains("oblivion") || title.contains("silence")) {
+            for(int i=0;i<22;i++){int x=i*w/22,y=(int)(h*0.15F+Mth.sin(elapsed*0.03F+i*1.2F)*h*0.28F);g.fill(x,y,x+2+i%3,y+h/2,glow);}int flash=(int)(pulse*alpha*0.65F);g.fill(0,cy-2,w,cy+2,(flash<<24)|0x00FFFFFF);
+        } else if (title.contains("last song")) {
+            for(int i=0;i<4;i++){int x=cx-100+i*66,y=(int)(cy+Mth.sin(elapsed*0.018F+i)*28.0F);g.fill(x-12,y-30,x+12,y+30,glow);g.fill(x-4,y-38,x+4,y+38,white);}drawRing(g,cx,cy,h*0.25F,elapsed*0.002F,glow);
+        } else if (title.contains("fall")) {
+            for(int i=0;i<28;i++){int x=i*43%Math.max(1,w),y=(int)((i*59+elapsed*(0.12F+(i%4)*0.04F))%Math.max(1,h));g.fill(x,y,x+3+i%4,y+2+i%3,glow);}
+        } else if (title.contains("rift remembers") || title.contains("promise")) {
+            drawRing(g,cx,cy,h*(0.19F+pulse*0.02F),-elapsed*0.001F,white);
+            for(int i=0;i<12;i++){int x=i*w/12,y=(int)(h*((progress+i*0.083F)%1.0F));g.fill(x,y,x+1,y+22,glow);}
+        } else drawRing(g,cx,cy,h*(0.16F+pulse*0.03F),elapsed*0.001F,glow);
+    }
+
+    private static void drawRing(GuiGraphics g,int cx,int cy,float radius,float rotation,int color) {
+        for(int i=0;i<48;i++){float a=rotation+i*Mth.TWO_PI/48.0F;int x=cx+(int)(Mth.cos(a)*radius),y=cy+(int)(Mth.sin(a)*radius*0.62F);int dot=i%6==0?4:2;g.fill(x,y,x+dot,y+dot,color);}
     }
 
     private static void drawDialogue(GuiGraphics g, int w, int h) {
