@@ -10,7 +10,7 @@ import net.minecraft.world.level.Level;
 public final class RiftDimension {
     public static final ResourceKey<Level> KEY = ResourceKey.create(
             Registries.DIMENSION, new ResourceLocation("catastrophes", "rift"));
-    public static final BlockPos SPAWN = new BlockPos(0, 64, 0);
+    public static final BlockPos SPAWN = new BlockPos(0, 4, 0);
 
     private RiftDimension() {
     }

@@ -46,7 +46,7 @@ public final class Arena {
     public void buildOpeningPlatform(BuildQueue q) {
         int cx = ground.getX();
         int cz = ground.getZ();
-        int y = ground.getY();
+        int y = this.top;
         BlockState floor = Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
         BlockState dark = Blocks.DEEPSLATE_TILES.defaultBlockState();
         BlockState edge = Blocks.CRYING_OBSIDIAN.defaultBlockState();

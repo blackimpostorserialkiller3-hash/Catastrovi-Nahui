@@ -194,7 +194,7 @@ public final class BattleManager {
             return;
         }
 
-        Vec3 center = Vec3.atBottomCenterOf(arenaGround);
+        Vec3 center = Vec3.atBottomCenterOf(rt.arena.main);
         battleBoss.moveTo(center.x + 0.5D, center.y + 1.0D, center.z - 12.0D, 0.0F, 0.0F);
         battleBoss.forceFromRift();
         battleBoss.setHealth(battleBoss.getMaxHealth());
@@ -213,7 +213,7 @@ public final class BattleManager {
             player.teleportTo(destination,
                     center.x + 0.5D + Math.cos(angle) * radius,
                     center.y + 1.0D,
-                    center.z + 10.0D + Math.sin(angle) * 8.0D,
+                    center.z + Math.sin(angle) * 8.0D,
                     player.getYRot(), player.getXRot());
             rt.bar.addPlayer(player);
         }
