@@ -909,22 +909,22 @@ public class FnfScreen extends Screen {
         float phaseHeat = fnfPhase == 3 ? 1.0F : (fnfPhase == 2 ? 0.55F : 0.0F);
         int silhouette = fnfPhase == 3 ? 0xFF100614 : 0xFF050610;
         int crackGlow = (fnfPhase == 3 ? 0xAAFF426D : 0x886F4CB7);
+        BufferBuilder obelisks = begin();
+        Matrix4f obeliskMatrix = g.pose().last().pose();
         for (int i = 0; i < 17; i++) {
             float x = (i * 73 % 997) / 997.0F * w;
             float height = h * (0.10F + ((i * 29) % 15) * 0.018F);
             float width = Math.max(10.0F, w * (0.012F + (i % 3) * 0.004F));
             float top = horizon - height;
             g.fill((int) (x - width * 0.5F), (int) top, (int) (x + width * 0.5F), horizon + 2, silhouette);
-            BufferBuilder obelisk = begin();
-            Matrix4f matrix = g.pose().last().pose();
-            tri(obelisk, matrix, x - width * 0.5F, top + 12.0F,
+            tri(obelisks, obeliskMatrix, x - width * 0.5F, top + 12.0F,
                     x + width * 0.5F, top + 12.0F, x, top - height * 0.22F, silhouette);
-            end(obelisk);
             if (i % 2 == 0) {
                 float crackX = x + (float) Math.sin(t * 0.001D + i) * width * 0.18F;
                 g.fill((int) crackX, (int) top + 18, (int) crackX + 2, horizon - 10, crackGlow);
             }
         }
+        end(obelisks);
 
         // Broken monoliths hang in the same void realm used by the escape stage.
         drawArenaPylon(g, (int) (w * 0.045F), horizon, h, accent, t, false, phaseHeat);

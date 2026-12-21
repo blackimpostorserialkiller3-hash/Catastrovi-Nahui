@@ -209,11 +209,11 @@ public final class BattleManager {
         for (int i = 0; i < participants.size(); i++) {
             ServerPlayer player = participants.get(i);
             double angle = Math.PI * 2.0D * i / Math.max(1, participants.size());
-            double radius = participants.size() == 1 ? 13.0D : 11.0D;
+            double radius = 8.0D;
             player.teleportTo(destination,
                     center.x + 0.5D + Math.cos(angle) * radius,
                     center.y + 1.0D,
-                    center.z + 13.0D + Math.sin(angle) * radius,
+                    center.z + 10.0D + Math.sin(angle) * 8.0D,
                     player.getYRot(), player.getXRot());
             rt.bar.addPlayer(player);
         }
@@ -1077,7 +1077,7 @@ public final class BattleManager {
                 rt.level.sendParticles(ParticleTypes.ASH, c.getX(), c.getY() + 5.0D, c.getZ(),
                         12, 3.0D, 4.0D, 2.0D, 0.015D);
             }
-            if (rt.stageTick >= 100L && c.onGround()) {
+            if (rt.stageTick >= 100L) {
                 rt.phase = 1;
                 if (rt.battlePortal != null) {
                     Entity portal = rt.level.getEntity(rt.battlePortal);
@@ -2057,6 +2057,8 @@ public final class BattleManager {
         c.setNoAi(false);
         c.hurt(battleLevel.damageSources().genericKill(), Float.MAX_VALUE);
         fx("white_hold", 10, 1.0F);
+        long day = returnLevel.getDayTime() / 24000L;
+        returnLevel.setDayTime((day + 1L) * 24000L + 100L);
 
         for (GiantRiftEntity rift : battleLevel.getEntitiesOfClass(GiantRiftEntity.class,
                 new AABB(s.ground).inflate(600.0D, 400.0D, 600.0D))) {
@@ -2094,7 +2096,12 @@ public final class BattleManager {
             Messages.title(returnLevel, Component.literal("РАЗЛОМ ЗАКРЫТ").withStyle(ChatFormatting.GOLD),
                     Component.literal("Солнце снова встаёт. Острова остались в небе."));
         }
-        fx("clear", 80, 1.0F);
+        for (UUID id : s.members) {
+            ServerPlayer player = battleLevel.getServer().getPlayerList().getPlayer(id);
+            if (player != null) {
+                ModNetwork.send(player, new Packets.Fx("clear", 80, 1.0F));
+            }
+        }
         cleanup(false);
     }
 
