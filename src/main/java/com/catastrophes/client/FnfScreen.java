@@ -55,8 +55,23 @@ public class FnfScreen extends Screen {
     private String chartError;
     private boolean puppetRenderFailureLogged;
     private int hitLane = -1;
+    private int fnfPhase = -1;
+    private double phaseChangedAt = -99999.0D;
+    private double lastPlayerHitAt = -99999.0D;
+    private double lastPlayerMissAt = -99999.0D;
+    private double lastOpponentHitAt = -99999.0D;
+    private double lastOpponentMissAt = -99999.0D;
+    private int playerActionLane = -1;
+    private int opponentActionLane = -1;
+    private double cameraKickAt = -99999.0D;
+    private float cameraKickStrength;
+    private long openedAtNanos;
 
     private final boolean[] down = new boolean[4];
+    private final double[] playerHoldStart = {-1.0D, -1.0D, -1.0D, -1.0D};
+    private final double[] playerHoldEnd = {-1.0D, -1.0D, -1.0D, -1.0D};
+    private final double[] opponentHoldStart = {-1.0D, -1.0D, -1.0D, -1.0D};
+    private final double[] opponentHoldEnd = {-1.0D, -1.0D, -1.0D, -1.0D};
     private final long[] pressFlash = new long[4];
     private final double[] oppLit = new double[4];
 
@@ -92,7 +107,8 @@ public class FnfScreen extends Screen {
             return;
         }
         chart = FnfChart.load();
-        startAt = System.nanoTime() + (long) (LEAD_IN_MS * 1.0E6D);
+        openedAtNanos = System.nanoTime();
+        startAt = openedAtNanos + (long) (LEAD_IN_MS * 1.0E6D);
         if (chart.opponent.isEmpty() || chart.player.isEmpty() || chart.endTime <= 0.0D) {
             chartError = "FNF chart is missing or invalid. Check latest.log.";
             finished = true;
@@ -202,6 +218,17 @@ public class FnfScreen extends Screen {
         best.headHit = true;
         best.holding = best.len > 0.0D;
         hitLane = lane;
+        playerActionLane = lane;
+        lastPlayerHitAt = t;
+        if (best.len > 0.0D) {
+            playerHoldStart[lane] = t;
+            playerHoldEnd[lane] = best.time + best.len;
+        } else {
+            playerHoldStart[lane] = -1.0D;
+            playerHoldEnd[lane] = -1.0D;
+        }
+        cameraKickAt = t;
+        cameraKickStrength = bestDt <= 45.0D ? 1.15F : 0.55F;
         if (bestDt <= 45.0D) {
             rate("SICK!!", 0x7FFFFF, 350, 1.0D, 0.05F);
         } else if (bestDt <= 90.0D) {
@@ -228,6 +255,12 @@ public class FnfScreen extends Screen {
     private void miss(FnfChart.Note n) {
         n.state = 2;
         hitLane = -1;
+        playerActionLane = n.lane;
+        lastPlayerMissAt = now();
+        playerHoldStart[n.lane] = -1.0D;
+        playerHoldEnd[n.lane] = -1.0D;
+        cameraKickAt = now();
+        cameraKickStrength = 1.8F;
         combo = 0;
         misses++;
         judged++;
@@ -285,13 +318,20 @@ public class FnfScreen extends Screen {
         if (!audioStarted || finished) {
             return;
         }
+        updateFNFPhase(t);
         for (FnfChart.Note n : chart.opponent) {
             if (n.state == 0 && n.time <= t) {
                 n.state = 1;
                 oppLane = n.lane;
+                opponentActionLane = n.lane;
+                lastOpponentHitAt = n.time;
                 double end = n.time + Math.max(n.len, 190.0D);
                 oppUntil = Math.max(oppUntil, end);
                 oppLit[n.lane] = end;
+                if (n.len > 0.0D) {
+                    opponentHoldStart[n.lane] = n.time;
+                    opponentHoldEnd[n.lane] = n.time + n.len;
+                }
             } else if (n.time > t) {
                 break;
             }
@@ -303,12 +343,17 @@ public class FnfScreen extends Screen {
                 double end = n.time + n.len;
                 if (t >= end - 20.0D) {
                     n.holding = false;
+                    playerHoldStart[n.lane] = -1.0D;
+                    playerHoldEnd[n.lane] = -1.0D;
                     health = Math.min(1.0F, health + 0.03F);
                     plUntil = Math.max(plUntil, t + 120.0D);
                 } else if (!down[n.lane]) {
                     n.holding = false;
+                    playerHoldStart[n.lane] = -1.0D;
+                    playerHoldEnd[n.lane] = -1.0D;
                     health -= 0.025F;
                     combo = 0;
+                    lastPlayerMissAt = t;
                 } else {
                     plLane = n.lane;
                     plUntil = Math.max(plUntil, t + 120.0D);
@@ -323,6 +368,120 @@ public class FnfScreen extends Screen {
         } else if (t > chart.endTime + 1800.0D) {
             finish(true);
         }
+    }
+
+    private void updateFNFPhase(double t) {
+        int next;
+        if (t < 0.0D) {
+            next = 0;
+        } else {
+            double progress = Mth.clamp(t / Math.max(1.0D, chart.endTime), 0.0D, 1.0D);
+            next = progress < 0.34D ? 1 : (progress < 0.70D ? 2 : 3);
+        }
+        if (next != fnfPhase) {
+            fnfPhase = next;
+            phaseChangedAt = t;
+            cameraKickAt = t;
+            cameraKickStrength = next == 3 ? 3.2F : (next == 2 ? 2.2F : 1.5F);
+        }
+    }
+
+    private float phaseProgress(double t) {
+        double start = fnfPhase == 1 ? 0.0D : fnfPhase == 2 ? chart.endTime * 0.34D : chart.endTime * 0.70D;
+        double end = fnfPhase == 1 ? chart.endTime * 0.34D : fnfPhase == 2 ? chart.endTime * 0.70D : chart.endTime;
+        return (float) Mth.clamp((t - start) / Math.max(1.0D, end - start), 0.0D, 1.0D);
+    }
+
+    private String phaseName() {
+        return switch (fnfPhase) {
+            case 1 -> "RIFT AWAKENING";
+            case 2 -> "REALITY FRACTURE";
+            case 3 -> "LAST RESONANCE";
+            default -> "THE LAST SONG";
+        };
+    }
+
+    private int phaseAccent() {
+        return switch (fnfPhase) {
+            case 1 -> 0xFFB078FF;
+            case 2 -> 0xFF59D7FF;
+            case 3 -> 0xFFFF5E9A;
+            default -> 0xFFB078FF;
+        };
+    }
+
+    private void drawPixelIcon(GuiGraphics g, int centerX, int centerY, int size, boolean colossusSide, int expression, float intensity) {
+        int half = Math.max(9, size / 2);
+        int x = centerX - half;
+        int y = centerY - half;
+        int border = colossusSide ? 0xFF9A55FF : 0xFF64E9FF;
+        int panel = colossusSide ? 0xFF170D2A : 0xFF071A28;
+        g.fill(x - 3, y - 3, x + half * 2 + 3, y + half * 2 + 3, 0xFF03030A);
+        g.fill(x - 2, y - 2, x + half * 2 + 2, y + half * 2 + 2, border);
+        g.fill(x, y, x + half * 2, y + half * 2, panel);
+        if (colossusSide) {
+            int face = 0xFF332047;
+            int horn = expression == 2 ? 0xFF4D86A8 : 0xFF8E54C9;
+            g.fill(x + half / 2, y + 3, x + half * 3 / 2, y + half * 2 - 3, face);
+            g.fill(x + 3, y + 3, x + half / 2 + 2, y + half / 2, horn);
+            g.fill(x + half * 3 / 2 - 2, y + 3, x + half * 2 - 3, y + half / 2, horn);
+            g.fill(x + half / 2, y + 1, x + half, y + half + 2, 0xFF080610);
+            int eye = expression == 2 ? 0xFF69DFFF : (expression == 0 ? 0xFFFFB7FF : 0xFFFF4C8E);
+            int eyeY = y + half / 2;
+            if (expression == 1) {
+                g.fill(x + half / 2 - 2, eyeY, x + half / 2 + 5, eyeY + 2, eye);
+                g.fill(x + half + 3, eyeY, x + half + 10, eyeY + 2, eye);
+            } else {
+                g.fill(x + half / 2 - 1, eyeY, x + half / 2 + 5, eyeY + 4, eye);
+                g.fill(x + half + 3, eyeY, x + half + 9, eyeY + 4, eye);
+            }
+            if (expression == 0) {
+                g.fill(x + half - 4, y + half + 6, x + half + 5, y + half + 9, 0xFFFF82D4);
+                g.fill(x + half - 2, y + half + 5, x + half + 3, y + half + 7, 0xFFFFFFFF);
+            } else if (expression == 2) {
+                g.fill(x + half - 5, y + half + 7, x + half + 6, y + half + 9, 0xFF66D7FF);
+            } else {
+                g.fill(x + half - 3, y + half + 6, x + half + 4, y + half + 8, 0xFFBC75FF);
+            }
+            g.fill(x + 1, y + half, x + 4, y + half + 5, 0xFF0A0710);
+            g.fill(x + half * 2 - 4, y + half, x + half * 2 - 1, y + half + 5, 0xFF0A0710);
+        } else {
+            g.fill(x + half / 2 - 2, y + 2, x + half * 3 / 2 + 2, y + half * 2 - 2, 0xFFB67C59);
+            g.fill(x + half / 2 - 2, y + 2, x + half * 3 / 2 + 2, y + half / 2 + 1, 0xFF332A43);
+            g.fill(x + half / 2 - 4, y + 1, x + half / 2 + 3, y + half, 0xFF332A43);
+            g.fill(x + half + 2, y + 1, x + half * 3 / 2 + 4, y + half / 2, 0xFF332A43);
+            int eye = expression == 2 ? 0xFF243A58 : 0xFF151323;
+            if (expression == 2) {
+                g.fill(x + half / 2 - 1, y + half / 2 + 1, x + half / 2 + 6, y + half / 2 + 3, eye);
+                g.fill(x + half + 2, y + half / 2 + 1, x + half + 9, y + half / 2 + 3, eye);
+            } else {
+                g.fill(x + half / 2, y + half / 2 - 1, x + half / 2 + 5, y + half / 2 + 4, eye);
+                g.fill(x + half + 3, y + half / 2 - 1, x + half + 8, y + half / 2 + 4, eye);
+            }
+            if (expression == 0) {
+                g.fill(x + half - 3, y + half + 6, x + half + 4, y + half + 8, 0xFF592C40);
+                g.fill(x + half - 1, y + half + 8, x + half + 2, y + half + 9, 0xFFFFFFFF);
+            } else if (expression == 2) {
+                g.fill(x + half - 2, y + half + 5, x + half + 3, y + half + 10, 0xFF341B34);
+            } else {
+                g.fill(x + half - 2, y + half + 7, x + half + 3, y + half + 9, 0xFF5E3347);
+            }
+        }
+        if (intensity > 0.05F) {
+            int glowAlpha = (int) (intensity * 65.0F);
+            g.fill(x - 1, y - 1, x + half * 2 + 1, y + 1, (glowAlpha << 24) | (border & 0x00FFFFFF));
+        }
+    }
+
+    private int playerExpression(double t) {
+        if (lastPlayerMissAt > lastPlayerHitAt && t - lastPlayerMissAt < 620.0D) return 2;
+        if (t - lastPlayerHitAt < 280.0D) return 0;
+        return 1;
+    }
+
+    private int colossusExpression(double t) {
+        if (lastOpponentMissAt > lastOpponentHitAt && t - lastOpponentHitAt < 280.0D) return 0;
+        return 1;
     }
 
     private int accuracyPercent() {
