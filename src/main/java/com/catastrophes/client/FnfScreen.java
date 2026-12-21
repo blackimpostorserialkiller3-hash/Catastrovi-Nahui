@@ -383,6 +383,9 @@ public class FnfScreen extends Screen {
             phaseChangedAt = t;
             cameraKickAt = t;
             cameraKickStrength = next == 3 ? 3.2F : (next == 2 ? 2.2F : 1.5F);
+            if (colossus != null) {
+                colossus.setForm(next == 3 ? 1 : 0);
+            }
         }
     }
 
@@ -818,6 +821,9 @@ public class FnfScreen extends Screen {
         g.drawString(this.font, "CATASTROPHES // FINAL SHOWDOWN", 12, 8, 0xFFE9DDFF, false);
         String phase = phaseName();
         g.drawCenteredString(this.font, phase, this.width / 2, 8, accent);
+        g.drawString(this.font, "THE COLOSSUS  //  VOCALS", 22, 34, 0xFFD2B6FF);
+        String playerLabel = "PLAYER  //  VOCALS";
+        g.drawString(this.font, playerLabel, this.width - this.font.width(playerLabel) - 22, 34, 0xFF9DEEFF);
         g.drawString(this.font, "RIFT SYNC  " + (fnfPhase <= 0 ? "--" : "PHASE 0" + fnfPhase),
                 this.width - this.font.width("RIFT SYNC  PHASE 03") - 12, 8, 0xFFB7C5D8, false);
     }
@@ -1189,7 +1195,7 @@ public class FnfScreen extends Screen {
         int w = this.width;
         int h = this.height;
         boolean down = ClientConfig.FNF_DOWNSCROLL.get();
-        int barY = down ? 12 : h - 34;
+        int barY = 40;
         int x0 = (int) (w * 0.27F);
         int x1 = (int) (w * 0.73F);
         int barW = x1 - x0;
@@ -1216,8 +1222,8 @@ public class FnfScreen extends Screen {
                 true, colossusExpression(t), 0.35F + (1.0F - healthValue) * 0.6F);
         drawPixelIcon(g, (int) iconXPlayer, portraitY, (int) iconSize,
                 false, playerExpression(t), 0.35F + healthValue * 0.6F);
-        g.fill(0, down ? h - 4 : 0, (int) (w * Mth.clamp(t / Math.max(1.0D, chart.endTime), 0.0D, 1.0D)),
-                down ? h : 4, (0xCC000000) | (accent & 0x00FFFFFF));
+        g.fill(0, h - 4, (int) (w * Mth.clamp(t / Math.max(1.0D, chart.endTime), 0.0D, 1.0D)),
+                h, (0xCC000000) | (accent & 0x00FFFFFF));
 
         String info = "SCORE  " + score + "    COMBO  " + combo + "    MISSES  " + misses;
         g.fill((int) (w * 0.28F), h - 23, (int) (w * 0.72F), h - 5, 0x99070612);

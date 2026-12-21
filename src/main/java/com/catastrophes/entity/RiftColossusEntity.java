@@ -293,6 +293,9 @@ public class RiftColossusEntity extends Monster {
     public void puppetTick(boolean open) {
         this.tickCount++;
         formTO = formT;
+        float formGoal = this.getForm() == 1 ? 1.0F : 0.0F;
+        float formDelta = Mth.clamp(formGoal - formT, -0.035F, 0.035F);
+        formT += formDelta;
         jawO = jaw;
         float goal = open ? 1.0F : 0.12F + 0.1F * Mth.sin(this.tickCount * 0.17F);
         jaw += (goal - jaw) * 0.35F;
