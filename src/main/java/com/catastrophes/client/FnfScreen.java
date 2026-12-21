@@ -279,7 +279,7 @@ public class FnfScreen extends Screen {
     public void tick() {
         if (colossus != null) {
             double t = now();
-            colossus.puppetTick(oppUntil > t);
+            colossus.puppetTick(oppUntil > t, oppLane);
         }
         if (puppet != null) {
             puppet.tickCount++;
