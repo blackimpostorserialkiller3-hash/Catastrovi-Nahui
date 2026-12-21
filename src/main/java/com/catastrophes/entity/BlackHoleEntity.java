@@ -234,7 +234,10 @@ public class BlackHoleEntity extends Entity {
         RandomSource r = this.random;
         Vec3 c = center();
         float s = clientSize;
-        for (int i = 0; i < 4; i++) {
+        if (this.level().getNearestPlayer(c.x, c.y, c.z, 112.0D, false) == null || this.tickCount % 2 != 0) {
+            return;
+        }
+        for (int i = 0; i < 2; i++) {
             double a = r.nextDouble() * Math.PI * 2.0D;
             double rr = s * (1.3D + r.nextDouble() * 3.0D);
             double px = c.x + Math.cos(a) * rr;

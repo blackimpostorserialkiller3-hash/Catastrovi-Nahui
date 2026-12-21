@@ -115,26 +115,69 @@ public final class Packets {
         }
     }
 
+    public static class Cinematic {
+        public final String title;
+        public final String subtitle;
+        public final int ticks;
+        public final int accent;
+
+        public Cinematic(String title, String subtitle, int ticks, int accent) {
+            this.title = title;
+            this.subtitle = subtitle;
+            this.ticks = ticks;
+            this.accent = accent;
+        }
+
+        public static void encode(Cinematic m, FriendlyByteBuf buf) {
+            buf.writeUtf(m.title, 128);
+            buf.writeUtf(m.subtitle, 256);
+            buf.writeVarInt(m.ticks);
+            buf.writeInt(m.accent);
+        }
+
+        public static Cinematic decode(FriendlyByteBuf buf) {
+            return new Cinematic(buf.readUtf(128), buf.readUtf(256), buf.readVarInt(), buf.readInt());
+        }
+
+        public static void handle(Cinematic m, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> ClientHooks.cinematic(m.title, m.subtitle, m.ticks, m.accent)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
     public static class FnfResult {
         public final boolean win;
+        public final String rank;
+        public final int accuracy;
+        public final int misses;
+        public final int maxCombo;
 
-        public FnfResult(boolean win) {
+        public FnfResult(boolean win, String rank, int accuracy, int misses, int maxCombo) {
             this.win = win;
+            this.rank = rank;
+            this.accuracy = accuracy;
+            this.misses = misses;
+            this.maxCombo = maxCombo;
         }
 
         public static void encode(FnfResult m, FriendlyByteBuf buf) {
             buf.writeBoolean(m.win);
+            buf.writeUtf(m.rank, 8);
+            buf.writeVarInt(m.accuracy);
+            buf.writeVarInt(m.misses);
+            buf.writeVarInt(m.maxCombo);
         }
 
         public static FnfResult decode(FriendlyByteBuf buf) {
-            return new FnfResult(buf.readBoolean());
+            return new FnfResult(buf.readBoolean(), buf.readUtf(8), buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
         }
 
         public static void handle(FnfResult m, Supplier<NetworkEvent.Context> ctx) {
             ServerPlayer sender = ctx.get().getSender();
             ctx.get().enqueueWork(() -> {
                 if (sender != null) {
-                    BattleManager.onFnfResult(sender, m.win);
+                    BattleManager.onFnfResult(sender, m.win, m.rank, m.accuracy, m.misses, m.maxCombo);
                 }
             });
             ctx.get().setPacketHandled(true);

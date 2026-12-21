@@ -4,6 +4,7 @@ import com.catastrophes.Config;
 import com.catastrophes.entity.GiantRiftEntity;
 import com.catastrophes.entity.RiftAnchorEntity;
 import com.catastrophes.entity.RiftColossusEntity;
+import com.catastrophes.entity.SmallRiftEntity;
 import com.catastrophes.entity.ShadowDoubleEntity;
 import com.catastrophes.entity.VisitorEntity;
 import com.catastrophes.net.ModNetwork;
@@ -96,6 +97,8 @@ public final class BattleManager {
         long nextWaveAt;
         long phaseAt;
         int phase;
+        boolean phaseTransitioning;
+        int secretVariant;
         long firstAnchorTick;
         int hpSteps;
         boolean oblivionStarted;
@@ -300,10 +303,32 @@ public final class BattleManager {
         }
         rt.pending = next;
         rt.pendingAt = rt.stageTick + 45;
+        String title = switch (next) {
+            case DOUBLE -> "THE MIRROR";
+            case WORLDS -> "PARADE OF WORLDS";
+            case ESCAPE -> "DON'T LOOK BACK";
+            case FACE -> "FACE TO FACE";
+            case DEAD -> "PARADE OF THE DEAD";
+            case QUIET -> "THE QUIET ROOM";
+            case END_OF_WORLD -> "THE END OF THE WORLD";
+            case HEART -> "HEART OF THE RIFT";
+            case OBLIVION -> "OBLIVION";
+            case FNF -> "THE LAST SONG";
+            case DECAY -> "THE FALL";
+            case SECRET -> "THE RIFT REMEMBERS";
+            default -> "";
+        };
+        if (!title.isEmpty()) {
+            cinematic(title, "REALITY IS SHIFTING", 90, next == Stage.OBLIVION ? 0xFFE7F5FF : 0xFFB67CFF);
+        }
         fx("black", 35, 1.0F);
         if (next == Stage.HEART || next == Stage.OBLIVION) {
             music(next.track, 1);
         }
+    }
+
+    private static void cinematic(String title, String subtitle, int ticks, int accent) {
+        forMembers(p -> ModNetwork.send(p, new Packets.Cinematic(title, subtitle, ticks, accent)));
     }
 
     private static void giveEffect(ServerPlayer p, net.minecraft.world.effect.MobEffect effect, int ticks, int amp) {
@@ -382,6 +407,7 @@ public final class BattleManager {
             case HEART -> tickHeart(c);
             case OBLIVION -> tickOblivion(c);
             case FNF -> tickFnf(c);
+            case SECRET -> tickSecret(c);
             case DECAY -> tickDecay(c);
             case SILENCE -> SilenceEnding.tick(level);
             default -> {
@@ -444,6 +470,7 @@ public final class BattleManager {
         rt.ready = false;
         rt.wave = 0;
         rt.phase = 0;
+        rt.phaseTransitioning = false;
         rt.phaseAt = 0L;
         BattleData d = BattleData.get(rt.level);
         d.stage = s.ordinal();
@@ -480,14 +507,17 @@ public final class BattleManager {
             case COLOSSUS -> {
                 barLook("Колосс", BossEvent.BossBarColor.PURPLE);
                 if (c != null) {
-                    c.setInvulnerable(false);
-                    c.setPassive(false);
-                    c.setSmashBlocks(true);
-                    c.setAttackScale(1.0F);
+                    c.setInvulnerable(true);
+                    c.setPassive(true);
+                    c.setSmashBlocks(false);
+                    c.setAttackScale(0.0F);
+                    c.setBattlePhase(1);
                     c.setHoverCenter(null, 0.0D);
                     c.setFormNow(0);
+                    c.playAnimation(RiftColossusEntity.ANIM_INTRO, 100);
                     rt.floorHp = Stage.COLOSSUS.hpFloor * c.getMaxHealth();
                 }
+                cinematic("THE RIFT COLOSSUS", "A COLOSSAL PRESENCE EMERGES", 110, 0xFFB070FF);
                 arrive(s, s.track, 0);
                 say("Колосс", "Ты правда думаешь, что ЭТО — мой настоящий облик?", 100);
             }
@@ -671,6 +701,26 @@ public final class BattleManager {
                 Messages.title(rt.level, Component.literal("Я НЕ СДАМСЯ ТАК ПРОСТО!").withStyle(ChatFormatting.RED, ChatFormatting.BOLD),
                         Component.literal(""));
             }
+            case SECRET -> {
+                barLook(rt.secretVariant >= 2 ? "Обещание Охотника" : "Тихий разлом", BossEvent.BossBarColor.WHITE);
+                spreadMembers(fin, 5.0D, a.top + 1.0D);
+                if (c != null) {
+                    c.setInvulnerable(true);
+                    c.setPassive(true);
+                    c.setAttackScale(0.0F);
+                    c.setSmashBlocks(false);
+                    c.setForm(1);
+                    c.teleportTo(fin.x, a.top + 12.0D, fin.z);
+                    c.setHoverCenter(new Vec3(fin.x, a.top + 12.0D, fin.z), 0.0D);
+                    c.playAnimation(RiftColossusEntity.ANIM_COLLAPSE, 180);
+                }
+                cinematic(rt.secretVariant >= 2 ? "THE HUNTER'S PROMISE" : "THE RIFT REMEMBERS",
+                        "A PERFECT PERFORMANCE CHANGED THE END", 140, 0xFFE7F5FF);
+                arrive(s, "", -1);
+                say(rt.secretVariant >= 2 ? "Охотник" : "Колосс",
+                        rt.secretVariant >= 2 ? "На этот раз петля закончится. Я обещаю." : "Ты мог уничтожить меня... но выбрал услышать.",
+                        120);
+            }
             case DECAY -> {
                 barLook("Колосс распадается", BossEvent.BossBarColor.GREEN);
                 if (c != null) {
@@ -701,15 +751,63 @@ public final class BattleManager {
     // ------------------------------------------------------------------ stage logic
 
     private static void tickColossus(RiftColossusEntity c) {
-        if (c == null) {
+        if (c == null || rt.pending != null) {
             return;
         }
-        if (c.getHealth() <= rt.floorHp + 1.0F && rt.pending == null) {
+        if (rt.phase == 0) {
+            if (rt.stageTick >= 100L) {
+                rt.phase = 1;
+                c.setBattlePhase(1);
+                c.setInvulnerable(false);
+                c.setPassive(false);
+                c.setSmashBlocks(true);
+                c.setAttackScale(1.0F);
+                c.playAnimation(RiftColossusEntity.ANIM_ROAR, 30);
+                say("Колосс", "Теперь посмотрим, сколько продержится твой мир.", 90);
+            }
+            return;
+        }
+        if (rt.phaseTransitioning) {
+            if (rt.stageTick < rt.phaseAt) {
+                return;
+            }
+            rt.phaseTransitioning = false;
+            c.setInvulnerable(false);
+            c.setPassive(false);
+            c.setSmashBlocks(true);
+            c.setAttackScale(rt.phase == 2 ? 1.3F : 1.65F);
+            c.roar();
+            return;
+        }
+        if (c.getHealth() <= rt.floorHp + 1.0F) {
             c.roar();
             c.setInvulnerable(true);
             fx("shake", 60, 3.0F);
             say("Колосс", "Хорошо. Тогда позови... своё отражение.", 80);
             goTo(Stage.DOUBLE);
+            return;
+        }
+        float hp = c.getHealth() / c.getMaxHealth();
+        int nextPhase = hp <= 0.81F ? 3 : (hp <= 0.90F ? 2 : 1);
+        if (nextPhase > rt.phase) {
+            rt.phase = nextPhase;
+            rt.phaseTransitioning = true;
+            rt.phaseAt = rt.stageTick + 55L;
+            c.setBattlePhase(nextPhase);
+            c.setInvulnerable(true);
+            c.setPassive(true);
+            c.setSmashBlocks(false);
+            c.setAttackScale(0.0F);
+            c.playAnimation(RiftColossusEntity.ANIM_PHASE_SHIFT, 55);
+            fx("shake", 55, nextPhase == 3 ? 3.0F : 2.0F);
+            fx("flash", 12, 0.55F);
+            if (nextPhase == 2) {
+                cinematic("PHASE II — FRACTURED", "THE RIFT IS LEARNING YOUR MOVES", 75, 0xFFB070FF);
+                say("Колосс", "Ты заставляешь меня менять правила.", 90);
+            } else {
+                cinematic("PHASE III — ASCENDANT", "THE SKY BENDS TO MY WILL", 75, 0xFFFF5E9A);
+                say("Колосс", "ХВАТИТ. Теперь я покажу настоящую катастрофу!", 100);
+            }
         }
     }
 
@@ -1162,6 +1260,9 @@ public final class BattleManager {
             rt.shrink++;
             fx("shake", 40, 2.0F);
         }
+        if (rt.stageTick % 260 == 120) {
+            spawnCosmicAnomaly();
+        }
         helperTick(c);
         if (c.getHealth() <= rt.floorHp + 1.0F && rt.pending == null) {
             c.roar();
@@ -1172,6 +1273,20 @@ public final class BattleManager {
     }
 
     // -- heart of the rift
+
+    private static void spawnCosmicAnomaly() {
+        int nearby = rt.level.getEntitiesOfClass(SmallRiftEntity.class,
+                new AABB(rt.arena.finish).inflate(52.0D, 36.0D, 52.0D)).size();
+        if (nearby >= 8) {
+            return;
+        }
+        for (int i = 0; i < 2 && nearby + i < 8; i++) {
+            Vec3 pos = ringPoint(rt.arena.finish, 18.0D, 30.0D, rt.arena.top + 1.0D);
+            SmallRiftEntity.spawn(rt.level, pos, 360, 1 + rt.random.nextInt(3));
+        }
+        rt.level.setWeatherParameters(0, 20 * 45, true, true);
+        fx("shake", 24, 1.1F);
+    }
 
     private static void spawnAnchors() {
         for (int i = 0; i < 4; i++) {
@@ -1452,21 +1567,26 @@ public final class BattleManager {
             });
         }
         if (rt.fnfSent && !rt.fnfDone && rt.stageTick > 90 + 20 * 100) {
-            onFnfDone(false);
+            onFnfDone(false, "C", 0, 1, 0);
         }
     }
 
-    public static void onFnfResult(ServerPlayer player, boolean win) {
+    public static void onFnfResult(ServerPlayer player, boolean win, String rank, int accuracy, int misses, int maxCombo) {
         if (rt == null || rt.stage != Stage.FNF || rt.fnfDone || !rt.members.contains(player.getUUID())) {
             return;
         }
-        onFnfDone(win);
+        onFnfDone(win, rank, accuracy, misses, maxCombo);
     }
 
-    private static void onFnfDone(boolean win) {
+    private static void onFnfDone(boolean win, String rank, int accuracy, int misses, int maxCombo) {
         rt.fnfDone = true;
         RiftColossusEntity c = colossus();
-        if (win) {
+        boolean perfect = win && "S".equals(rank) && accuracy >= 95 && misses == 0;
+        rt.secretVariant = perfect ? (rt.secondRun && maxCombo >= 40 ? 2 : 1) : 0;
+        if (perfect) {
+            say("Колосс", "...Ты услышал каждую ноту. Даже ту, которую я хотел скрыть.", 100);
+            goTo(Stage.SECRET);
+        } else if (win) {
             say("Колосс", "...Нет...", 60);
             goTo(Stage.DECAY);
         } else {
@@ -1476,6 +1596,25 @@ public final class BattleManager {
             say("Колосс", "Ха-ха-ха! Слишком слабо!", 80);
             fx("shake", 40, 2.0F);
             goTo(Stage.OBLIVION);
+        }
+    }
+
+    // -- secret endings
+
+    private static void tickSecret(RiftColossusEntity c) {
+        if (c == null) {
+            return;
+        }
+        if (rt.stageTick == 80L) {
+            if (rt.secretVariant >= 2) {
+                say("Охотник", "Первый мир я не смог спасти. Этот — смогу.", 100);
+            } else {
+                say("Колосс", "Разлом не исчезнет бесследно. Но теперь он больше не зовёт меня.", 100);
+            }
+            fx("flash", 20, 0.45F);
+        }
+        if (rt.stageTick >= 200L) {
+            endSecret(c);
         }
     }
 
@@ -1544,8 +1683,17 @@ public final class BattleManager {
     }
 
     private static void endGood(RiftColossusEntity c) {
+        completeEnding(c, false);
+    }
+
+    private static void endSecret(RiftColossusEntity c) {
+        completeEnding(c, true);
+    }
+
+    private static void completeEnding(RiftColossusEntity c, boolean secret) {
         c.setBattleControlled(false);
         c.setInvulnerable(false);
+        c.setNoAi(false);
         c.hurt(rt.level.damageSources().genericKill(), Float.MAX_VALUE);
         fx("white_hold", 10, 1.0F);
         ServerLevel level = rt.level;
@@ -1568,8 +1716,17 @@ public final class BattleManager {
         ItemEntity heart = new ItemEntity(level, rt.ground.getX() + 0.5D, rt.ground.getY() + 2.0D, rt.ground.getZ() + 0.5D,
                 new ItemStack(ModItems.RIFT_HEART.get()));
         level.addFreshEntity(heart);
-        Messages.title(level, Component.literal("РАЗЛОМ ЗАКРЫТ").withStyle(ChatFormatting.GOLD),
-                Component.literal("Солнце снова встаёт. Острова остались в небе."));
+        if (secret) {
+            ItemEntity star = new ItemEntity(level, rt.ground.getX() + 1.5D, rt.ground.getY() + 2.0D,
+                    rt.ground.getZ() + 0.5D, new ItemStack(Items.NETHER_STAR));
+            level.addFreshEntity(star);
+            Messages.title(level, Component.literal(rt.secretVariant >= 2 ? "ОБЕЩАНИЕ ОХОТНИКА" : "ТИХИЙ РАЗЛОМ")
+                    .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
+                    Component.literal(rt.secretVariant >= 2 ? "На этот раз ни один мир не будет забыт." : "Даже катастрофа может закончиться иначе."));
+        } else {
+            Messages.title(level, Component.literal("РАЗЛОМ ЗАКРЫТ").withStyle(ChatFormatting.GOLD),
+                    Component.literal("Солнце снова встаёт. Острова остались в небе."));
+        }
         fx("clear", 80, 1.0F);
         cleanup(false);
     }
@@ -1648,7 +1805,15 @@ public final class BattleManager {
         if (rt == null || !c.isBattleControlled()) {
             return;
         }
-        double room = c.getHealth() - rt.floorHp;
+        double floor = rt.floorHp;
+        if (rt.stage == Stage.COLOSSUS && !rt.phaseTransitioning) {
+            if (rt.phase <= 1) {
+                floor = Math.max(floor, c.getMaxHealth() * 0.90D);
+            } else if (rt.phase == 2) {
+                floor = Math.max(floor, c.getMaxHealth() * 0.81D);
+            }
+        }
+        double room = c.getHealth() - floor;
         if (room <= 0.0D) {
             event.setCanceled(true);
         } else if (event.getAmount() > room) {

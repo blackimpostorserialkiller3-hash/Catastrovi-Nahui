@@ -29,6 +29,9 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
     private final ModelPart head;
     private final ModelPart jaw;
     private final ModelPart orbit;
+    private final ModelPart core;
+    private final ModelPart[] plates = new ModelPart[2];
+    private final ModelPart[] shards = new ModelPart[SHARDS];
     private final ModelPart[] spikes = new ModelPart[SPIKES];
     private final ModelPart[] armRoots = new ModelPart[2];
     private final ModelPart[][] arms = new ModelPart[2][SEGMENTS];
@@ -42,6 +45,12 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         this.head = root.getChild("head");
         this.jaw = head.getChild("jaw");
         this.orbit = root.getChild("orbit");
+        this.core = torso.getChild("core");
+        plates[0] = torso.getChild("plate_l");
+        plates[1] = torso.getChild("plate_r");
+        for (int i = 0; i < SHARDS; i++) {
+            shards[i] = orbit.getChild("shard" + i);
+        }
         for (int i = 0; i < SPIKES; i++) {
             spikes[i] = head.getChild("spike" + i);
         }
@@ -67,11 +76,15 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
                 CubeListBuilder.create().texOffs(0, 0).addBox(-6.0F, -7.0F, -3.0F, 12.0F, 14.0F, 6.0F),
                 PartPose.offset(0.0F, 3.0F, 0.0F));
         torso.addOrReplaceChild("plate_l",
-                CubeListBuilder.create().texOffs(40, 0).addBox(-2.5F, -1.5F, -3.0F, 5.0F, 3.0F, 6.0F),
+                CubeListBuilder.create().texOffs(40, 0).addBox(-3.0F, -2.0F, -3.5F, 6.0F, 4.0F, 7.0F),
                 PartPose.offsetAndRotation(-8.0F, -6.5F, 0.0F, 0.0F, 0.0F, 0.3F));
         torso.addOrReplaceChild("plate_r",
-                CubeListBuilder.create().texOffs(40, 0).addBox(-2.5F, -1.5F, -3.0F, 5.0F, 3.0F, 6.0F),
+                CubeListBuilder.create().texOffs(40, 0).addBox(-3.0F, -2.0F, -3.5F, 6.0F, 4.0F, 7.0F),
                 PartPose.offsetAndRotation(8.0F, -6.5F, 0.0F, 0.0F, 0.0F, -0.3F));
+        torso.addOrReplaceChild("core",
+                CubeListBuilder.create().texOffs(76, 20).addBox(-2.0F, -2.5F, -1.0F, 4.0F, 5.0F, 2.0F)
+                        .texOffs(88, 20).addBox(-1.0F, -1.5F, -2.0F, 2.0F, 3.0F, 1.0F),
+                PartPose.offset(0.0F, 0.0F, -3.25F));
         for (int side = 0; side < 2; side++) {
             float x = side == 0 ? -3.0F : 3.0F;
             torso.addOrReplaceChild("leg" + side,
@@ -147,6 +160,10 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         float raw = entity.getFormT(partial);
         float t = raw * raw * (3.0F - 2.0F * raw);
 
+        int animation = entity.getAnimation();
+        float animationProgress = entity.getAnimationProgress(partial);
+        float pulse = Mth.sin(animationProgress * Mth.PI);
+        float phaseHeat = (entity.getBattlePhase() - 1) * 0.055F;
         float bob = Mth.sin(ageInTicks * 0.08F);
         float torsoScale = Math.max(0.001F, 1.0F - t * 1.5F);
         torso.visible = torsoScale > 0.01F;
@@ -154,7 +171,31 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         torso.yScale = torsoScale;
         torso.zScale = torsoScale;
         torso.y = 3.0F + bob * 0.5F;
-        torso.yRot = Mth.sin(ageInTicks * 0.04F) * 0.08F;
+        torso.yRot = Mth.sin(ageInTicks * 0.04F) * 0.08F + phaseHeat;
+        torso.xRot = 0.0F;
+        if (animation == RiftColossusEntity.ANIM_INTRO) {
+            torso.y += (1.0F - animationProgress) * 8.0F;
+            torso.xRot = -0.12F * (1.0F - animationProgress);
+        } else if (animation == RiftColossusEntity.ANIM_SLAM) {
+            torso.xRot = -0.22F * pulse;
+        } else if (animation == RiftColossusEntity.ANIM_COLLAPSE) {
+            torso.y += animationProgress * 5.0F;
+            torso.xScale *= 1.0F - animationProgress * 0.22F;
+            torso.yScale *= 1.0F - animationProgress * 0.32F;
+            torso.zScale *= 1.0F - animationProgress * 0.22F;
+        }
+        core.yRot = ageInTicks * (0.08F + phaseHeat * 0.8F);
+        float corePulse = 1.0F + Mth.sin(ageInTicks * (0.18F + phaseHeat)) * (0.08F + phaseHeat);
+        if (animation == RiftColossusEntity.ANIM_RIFT_NOVA) {
+            corePulse += pulse * 0.35F;
+        }
+        core.xScale = core.yScale = core.zScale = corePulse;
+        for (int side = 0; side < 2; side++) {
+            plates[side].zRot = (side == 0 ? 1.0F : -1.0F) * (0.3F + Mth.sin(ageInTicks * 0.07F + side) * 0.035F);
+            if (animation == RiftColossusEntity.ANIM_PHASE_SHIFT) {
+                plates[side].zRot += (side == 0 ? 1.0F : -1.0F) * pulse * 0.32F;
+            }
+        }
 
         float swing = limbSwing * 0.55F;
         for (int side = 0; side < 2; side++) {
@@ -171,12 +212,31 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
         orbit.yScale = orbitScale;
         orbit.zScale = orbitScale;
         orbit.y = torso.y;
-        orbit.yRot = ageInTicks * 0.04F;
+        orbit.yRot = ageInTicks * (0.04F + phaseHeat * 0.9F);
+        for (int i = 0; i < SHARDS; i++) {
+            float shardPhase = ageInTicks * (0.055F + phaseHeat) + i * 1.047F;
+            shards[i].xRot = Mth.sin(shardPhase) * 0.25F;
+            shards[i].zRot = Mth.cos(shardPhase * 0.8F) * 0.25F;
+            if (animation == RiftColossusEntity.ANIM_PHASE_SHIFT) {
+                shards[i].xScale = shards[i].yScale = shards[i].zScale = 1.0F + pulse * 0.8F;
+            } else {
+                shards[i].xScale = shards[i].yScale = shards[i].zScale = 1.0F;
+            }
+        }
 
         head.y = Mth.lerp(t, -10.0F, -5.0F) - bob * 0.9F;
         head.yRot = Mth.clamp(netHeadYaw, -75.0F, 75.0F) * Mth.DEG_TO_RAD * 0.6F;
         head.xRot = Mth.clamp(headPitch, -30.0F, 30.0F) * Mth.DEG_TO_RAD * 0.4F;
         head.zRot = Mth.sin(ageInTicks * 0.05F) * 0.08F;
+        if (animation == RiftColossusEntity.ANIM_ROAR) {
+            head.xRot -= pulse * 0.35F;
+        } else if (animation == RiftColossusEntity.ANIM_BEAM) {
+            head.xRot -= 0.35F + pulse * 0.25F;
+        } else if (animation == RiftColossusEntity.ANIM_SLAM) {
+            head.xRot += pulse * 0.28F;
+        } else if (animation == RiftColossusEntity.ANIM_COLLAPSE) {
+            head.xRot += animationProgress * 0.9F;
+        }
         float spikeLen = Mth.lerp(t, 0.6F, 1.0F);
         float spikeWidth = Mth.lerp(t, 0.8F, 1.0F);
         for (int i = 0; i < SPIKES; i++) {
@@ -185,6 +245,10 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
             spikes[i].xScale = spikeWidth;
         }
         float open = entity.getJawAmount(partial);
+        if (animation == RiftColossusEntity.ANIM_ROAR || animation == RiftColossusEntity.ANIM_BEAM
+                || animation == RiftColossusEntity.ANIM_RIFT_NOVA) {
+            open = Math.max(open, pulse * 0.95F);
+        }
         jaw.y = 4.0F + open * 2.5F;
         jaw.xRot = open * Mth.lerp(t, 0.5F, 0.7F);
 
@@ -197,6 +261,19 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
             rootPart.z = Mth.lerp(t, 3.5F, 0.0F);
             rootPart.zRot = sign * Mth.lerp(t, 1.9F + Mth.sin(ageInTicks * 0.07F + side) * 0.12F, 0.22F);
             rootPart.xRot = Mth.sin(ageInTicks * 0.05F + side * 2.0F) * 0.1F;
+            if (animation == RiftColossusEntity.ANIM_INTRO) {
+                rootPart.zRot += sign * (1.0F - animationProgress) * 0.35F;
+                rootPart.xRot -= (1.0F - animationProgress) * 0.5F;
+            } else if (animation == RiftColossusEntity.ANIM_SLAM) {
+                rootPart.xRot -= pulse * 0.85F;
+                rootPart.zRot += sign * pulse * 0.18F;
+            } else if (animation == RiftColossusEntity.ANIM_BEAM) {
+                rootPart.xRot -= pulse * 0.55F;
+            } else if (animation == RiftColossusEntity.ANIM_PHASE_SHIFT) {
+                rootPart.zRot += sign * pulse * 0.4F;
+            } else if (animation == RiftColossusEntity.ANIM_COLLAPSE) {
+                rootPart.xRot += animationProgress * 0.75F;
+            }
             rootPart.xScale = armScale;
             rootPart.yScale = armScale;
             rootPart.zScale = armScale;
@@ -204,6 +281,11 @@ public class ColossusModel extends EntityModel<RiftColossusEntity> {
                 ModelPart seg = arms[side][i];
                 seg.zRot = sign * (Mth.sin(ageInTicks * 0.11F - i * 0.55F + side) * 0.2F + 0.12F);
                 seg.xRot = Mth.cos(ageInTicks * 0.09F - i * 0.5F + side * 1.7F) * 0.16F;
+                if (animation == RiftColossusEntity.ANIM_SLAM) {
+                    seg.xRot -= pulse * (0.14F + i * 0.008F);
+                } else if (animation == RiftColossusEntity.ANIM_COLLAPSE) {
+                    seg.xRot += animationProgress * 0.08F;
+                }
             }
         }
     }

@@ -62,6 +62,24 @@ public class RiftColossusEntity extends Monster {
             SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> SCREAM =
             SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> BATTLE_PHASE =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> ANIMATION =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> ANIMATION_TICKS =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> ANIMATION_DURATION =
+            SynchedEntityData.defineId(RiftColossusEntity.class, EntityDataSerializers.INT);
+
+    public static final int ANIM_NONE = 0;
+    public static final int ANIM_INTRO = 1;
+    public static final int ANIM_ROAR = 2;
+    public static final int ANIM_SLAM = 3;
+    public static final int ANIM_BEAM = 4;
+    public static final int ANIM_PHASE_SHIFT = 5;
+    public static final int ANIM_COLLAPSE = 6;
+    public static final int ANIM_CAST = 7;
+    public static final int ANIM_RIFT_NOVA = 8;
 
     private int formCache;
     private float formT;
@@ -69,6 +87,8 @@ public class RiftColossusEntity extends Monster {
     private float jaw;
     private float jawO;
     private int screamTicks;
+    private int animationTicks;
+    private int slamTicks;
 
     private boolean battleControlled;
     private boolean passive;
@@ -95,10 +115,49 @@ public class RiftColossusEntity extends Monster {
         super.defineSynchedData();
         this.entityData.define(FORM, 0);
         this.entityData.define(SCREAM, false);
+        this.entityData.define(BATTLE_PHASE, 1);
+        this.entityData.define(ANIMATION, ANIM_NONE);
+        this.entityData.define(ANIMATION_TICKS, 0);
+        this.entityData.define(ANIMATION_DURATION, 1);
     }
 
     public int getForm() {
         return this.entityData.get(FORM);
+    }
+
+    public int getBattlePhase() {
+        return Mth.clamp(this.entityData.get(BATTLE_PHASE), 1, 3);
+    }
+
+    public void setBattlePhase(int phase) {
+        if (!this.level().isClientSide) {
+            this.entityData.set(BATTLE_PHASE, Mth.clamp(phase, 1, 3));
+        }
+    }
+
+    public int getAnimation() {
+        return this.entityData.get(ANIMATION);
+    }
+
+    public float getAnimationProgress(float partialTick) {
+        if (getAnimation() == ANIM_NONE) {
+            return 0.0F;
+        }
+        int duration = Math.max(1, this.entityData.get(ANIMATION_DURATION));
+        float remaining = Mth.clamp(this.entityData.get(ANIMATION_TICKS) - partialTick, 0.0F, (float) duration);
+        return Mth.clamp(1.0F - remaining / duration, 0.0F, 1.0F);
+    }
+
+    /** Starts a network-synchronised, one-shot model animation. */
+    public void playAnimation(int animation, int durationTicks) {
+        if (this.level().isClientSide) {
+            return;
+        }
+        int duration = Mth.clamp(durationTicks, 1, 20 * 30);
+        this.animationTicks = duration;
+        this.entityData.set(ANIMATION_DURATION, duration);
+        this.entityData.set(ANIMATION_TICKS, duration);
+        this.entityData.set(ANIMATION, animation);
     }
 
     public void setForm(int form) {
@@ -226,6 +285,7 @@ public class RiftColossusEntity extends Monster {
 
     public void roar() {
         scream();
+        playAnimation(ANIM_ROAR, 30);
         this.playSound(SoundEvents.ENDER_DRAGON_GROWL, 10.0F, 0.35F);
     }
 
@@ -294,9 +354,10 @@ public class RiftColossusEntity extends Monster {
         }
         super.aiStep();
         tickVisuals();
-        if (this.level().isClientSide && this.tickCount % 2 == 0) {
+        if (this.level().isClientSide && this.tickCount % 3 == 0
+                && this.level().getNearestPlayer(getX(), getY(), getZ(), 96.0D, false) != null) {
             RandomSource r = this.random;
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 2; i++) {
                 this.level().addParticle(ParticleTypes.PORTAL,
                         getX() + (r.nextDouble() - 0.5D) * 3.0D, getY() + r.nextDouble() * 9.0D, getZ() + (r.nextDouble() - 0.5D) * 3.0D,
                         (r.nextDouble() - 0.5D) * 0.6D, (r.nextDouble() - 0.5D) * 0.6D, (r.nextDouble() - 0.5D) * 0.6D);
@@ -308,6 +369,13 @@ public class RiftColossusEntity extends Monster {
     protected void customServerAiStep() {
         super.customServerAiStep();
         ticker++;
+        if (animationTicks > 0) {
+            animationTicks--;
+            this.entityData.set(ANIMATION_TICKS, animationTicks);
+            if (animationTicks == 0) {
+                this.entityData.set(ANIMATION, ANIM_NONE);
+            }
+        }
         if (passive && this.getForm() == 0) {
             this.getNavigation().stop();
             this.setDeltaMovement(0.0D, this.getDeltaMovement().y, 0.0D);
@@ -353,25 +421,39 @@ public class RiftColossusEntity extends Monster {
         if (attackScale <= 0.0F) {
             return;
         }
-        int phase = battleControlled ? (this.getForm() == 1 ? 3 : 2) : phase();
-        int volleyEvery = Math.max(8, (int) ((phase == 3 ? 55 : 85) / attackScale));
+        int phase = battleControlled ? getBattlePhase() : phase();
+        int baseVolley = phase == 1 ? 110 : (phase == 2 ? 78 : 52);
+        int volleyEvery = Math.max(10, (int) (baseVolley / attackScale));
         if (ticker % volleyEvery == 0) {
-            volley(level, target, (phase == 3 ? 5 : 3) + (attackScale > 1.5F ? 4 : 0));
+            int count = phase == 1 ? 3 : (phase == 2 ? 5 : 7);
+            volley(level, target, count + (attackScale > 1.5F ? 2 : 0));
         }
-        if (phase >= 2 && ticker % Math.max(60, (int) (240 / attackScale)) == 120 && pulseLeft == 0) {
+        int pulsePeriod = Math.max(60, (int) ((phase == 3 ? 180 : 240) / attackScale));
+        if (phase >= 2 && ticker % pulsePeriod == pulsePeriod / 2 && pulseLeft == 0) {
             pulseLeft = 60;
+            playAnimation(ANIM_RIFT_NOVA, 60);
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.ENDER_DRAGON_GROWL, SoundSource.HOSTILE, 8.0F, 0.4F);
         }
-        if (phase >= 2 && ticker % Math.max(80, (int) (300 / attackScale)) == 200) {
+        int riftPeriod = Math.max(80, (int) (300 / attackScale));
+        if (phase >= 2 && ticker % riftPeriod == riftPeriod / 2) {
             summonRifts(level, target);
         }
-        if (this.getForm() == 0 && ticker % 140 == 70 && this.distanceToSqr(target) < 400.0D) {
-            shockwave(level, 9.0D, 8.0F, 1.4D);
+        if (slamTicks > 0) {
+            slamTicks--;
+            if (slamTicks == 0) {
+                shockwave(level, phase >= 3 ? 13.0D : 9.0D, phase >= 3 ? 13.0F : 8.0F, phase >= 3 ? 2.0D : 1.4D);
+            }
+        } else if (this.getForm() == 0 && ticker % 140 == 70 && this.distanceToSqr(target) < 400.0D) {
+            slamTicks = 24;
+            playAnimation(ANIM_SLAM, slamTicks);
+            level.playSound(null, getX(), getY(), getZ(), SoundEvents.IRON_GOLEM_ATTACK, SoundSource.HOSTILE, 5.0F, 0.55F);
         }
         if (this.getForm() == 1) {
-            if (beamTicks == 0 && ticker % Math.max(90, (int) (200 / attackScale)) == 100) {
+            int beamPeriod = Math.max(90, (int) (200 / attackScale));
+            if (beamTicks == 0 && ticker % beamPeriod == beamPeriod / 2) {
                 beamTicks = 50;
                 scream();
+                playAnimation(ANIM_BEAM, 50);
                 level.playSound(null, getX(), getY(), getZ(), SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 8.0F, 0.5F);
             }
             if (beamTicks > 0) {
@@ -391,9 +473,11 @@ public class RiftColossusEntity extends Monster {
             beamDir = target.getEyePosition().subtract(eye).normalize();
         }
         boolean firing = beamTicks <= 20;
-        for (int i = 2; i < 70; i += 2) {
-            Vec3 p = eye.add(beamDir.scale(i));
-            level.sendParticles(firing ? ParticleTypes.END_ROD : ParticleTypes.PORTAL, p.x, p.y, p.z, 1, 0.1D, 0.1D, 0.1D, 0.0D);
+        if (beamTicks % 2 == 0) {
+            for (int i = 2; i < 70; i += 4) {
+                Vec3 p = eye.add(beamDir.scale(i));
+                level.sendParticles(firing ? ParticleTypes.END_ROD : ParticleTypes.PORTAL, p.x, p.y, p.z, 1, 0.1D, 0.1D, 0.1D, 0.0D);
+            }
         }
         if (!firing) {
             return;
@@ -468,12 +552,13 @@ public class RiftColossusEntity extends Monster {
             e.hurtMarked = true;
         }
         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, getX(), getY() + 0.5D, getZ(), 2, radius * 0.2D, 0.2D, radius * 0.2D, 0.0D);
-        level.sendParticles(ParticleTypes.CLOUD, getX(), getY() + 0.3D, getZ(), 80, radius * 0.4D, 0.2D, radius * 0.4D, 0.15D);
+        level.sendParticles(ParticleTypes.CLOUD, getX(), getY() + 0.3D, getZ(), 40, radius * 0.4D, 0.2D, radius * 0.4D, 0.15D);
         level.playSound(null, getX(), getY(), getZ(), SoundEvents.GENERIC_EXPLODE, SoundSource.HOSTILE, 6.0F, 0.6F);
         scream();
     }
 
     private void volley(ServerLevel level, LivingEntity target, int count) {
+        playAnimation(ANIM_CAST, 14);
         Vec3 origin = new Vec3(getX(), getY() + getBbHeight() * 0.72D, getZ());
         double dx = target.getX() - origin.x;
         double dy = target.getEyeY() - origin.y;
@@ -508,7 +593,9 @@ public class RiftColossusEntity extends Monster {
             p.setDeltaMovement(p.getDeltaMovement().add(d.scale(strength / dist)));
             p.hurtMarked = true;
         }
-        level.sendParticles(ParticleTypes.REVERSE_PORTAL, c.x, c.y, c.z, 20, 4.0D, 4.0D, 4.0D, 0.3D);
+        if (pulseLeft % 3 == 0) {
+            level.sendParticles(ParticleTypes.REVERSE_PORTAL, c.x, c.y, c.z, 20, 4.0D, 4.0D, 4.0D, 0.3D);
+        }
         if (pulseLeft == 0) {
             shockwave(level, 14.0D, 14.0F, 2.0D);
         }
@@ -516,9 +603,15 @@ public class RiftColossusEntity extends Monster {
 
     private void summonRifts(ServerLevel level, LivingEntity target) {
         RandomSource r = level.random;
-        for (int i = 0; i < 3; i++) {
-            SmallRiftEntity.spawn(level, new Vec3(target.getX() + (r.nextDouble() - 0.5D) * 10.0D,
-                    target.getY() + 1.5D, target.getZ() + (r.nextDouble() - 0.5D) * 10.0D), 500);
+        int phase = battleControlled ? getBattlePhase() : phase();
+        int desired = phase >= 3 ? 5 : 3;
+        int active = level.getEntitiesOfClass(SmallRiftEntity.class,
+                new AABB(target.blockPosition()).inflate(24.0D)).size();
+        int count = Math.min(desired, Math.max(0, 8 - active));
+        int riftType = phase >= 3 ? 3 : (phase == 2 ? 1 : 0);
+        for (int i = 0; i < count; i++) {
+            SmallRiftEntity.spawn(level, new Vec3(target.getX() + (r.nextDouble() - 0.5D) * 14.0D,
+                    target.getY() + 1.5D, target.getZ() + (r.nextDouble() - 0.5D) * 14.0D), 420, riftType);
         }
     }
 
