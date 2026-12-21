@@ -40,6 +40,7 @@ public class FnfScreen extends Screen {
     private static final double LEAD_IN_MS = 3600.0D;
 
     private final boolean wantOverlay;
+    private double openedAtMs;
     private FnfChart chart;
     private long startAt;
     private boolean audioStarted;
@@ -70,6 +71,7 @@ public class FnfScreen extends Screen {
     private int plLane = -1;
     private double plMissUntil = -1.0D;
 
+    private FnfOverlay overlay;
     private RiftColossusEntity colossus;
     private RemotePlayer puppet;
 
@@ -98,6 +100,12 @@ public class FnfScreen extends Screen {
             colossus = null;
             puppet = null;
         }
+        if (wantOverlay && colossus != null && ClientConfig.DESKTOP_OVERLAY.get() && FnfOverlay.supported()) {
+            FnfOverlay o = new FnfOverlay();
+            if (o.open()) {
+                overlay = o;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ clock
@@ -120,7 +128,12 @@ public class FnfScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (key == GLFW.GLFW_KEY_F10) {
+            closeOverlay(true);
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE) {
+            closeOverlay(false);
             finish(false);
             return true;
         }
@@ -294,6 +307,9 @@ public class FnfScreen extends Screen {
         if (!win && song != null) {
             Minecraft.getInstance().getSoundManager().stop(song);
         }
+        if (!win) {
+            closeOverlay(false);
+        }
     }
 
     private void closeAndReport() {
@@ -304,8 +320,19 @@ public class FnfScreen extends Screen {
         this.onClose();
     }
 
+    private void closeOverlay(boolean forever) {
+        if (overlay != null) {
+            overlay.close();
+            overlay = null;
+        }
+        if (forever) {
+            FnfOverlay.disable();
+        }
+    }
+
     @Override
     public void removed() {
+        closeOverlay(false);
         if (song != null) {
             Minecraft.getInstance().getSoundManager().stop(song);
         }
@@ -475,33 +502,12 @@ public class FnfScreen extends Screen {
         float intro = (float) Mth.clamp((t + LEAD_IN_MS) / 2600.0D, 0.0D, 1.0D);
         float rise = 1.0F - (1.0F - intro) * (1.0F - intro);
         if (colossus != null) {
-            int scale = Math.max(4, (int) (this.height * 0.60F / 11.5F));
-            int x = (int) (this.width * 0.09F);
-            int baseY = (int) (this.height * 0.97F);
-            int y = baseY + (int) ((1.0F - rise) * this.height * 0.9F);
-            float shake = 0.0F;
-            float roll = 0.0F;
-            float yaw = 180.0F - 22.0F;
-            if (oppUntil > t) {
-                shake = (float) Math.sin(t * 0.09D) * 0.03F;
-                roll = switch (oppLane) {
-                    case 0 -> 0.12F;
-                    case 3 -> -0.12F;
-                    case 2 -> 0.0F;
-                    default -> 0.0F;
-                };
-                if (oppLane == 1) {
-                    y += (int) (this.height * 0.03F);
-                }
-                if (oppLane == 2) {
-                    y -= (int) (this.height * 0.03F);
-                }
+            if (overlay != null && overlay.isOpen()) {
+                final double tt = t;
+                final float r = rise;
+                overlay.frame(og -> drawColossus(og, overlay.unitsW(), overlay.unitsH(), tt, 1.0F, true, 0.5F), r);
             } else {
-                shake = (float) Math.sin(t * 0.004D) * 0.015F;
-            }
-            drawLiving(g, colossus, x, y, scale, yaw, roll + shake);
-            if (intro < 0.7F) {
-                drawHands(g, x, intro);
+                drawColossus(g, this.width, this.height, t, rise, intro < 0.7F, 0.09F);
             }
         }
         if (puppet != null) {
@@ -556,14 +562,40 @@ public class FnfScreen extends Screen {
         }
     }
 
+    private void drawColossus(GuiGraphics g, float w, float h, double t, float rise, boolean hands, float xFrac) {
+        int scale = Math.max(4, (int) (h * 0.60F / 11.5F));
+        int x = (int) (w * xFrac);
+        int baseY = (int) (h * 0.97F);
+        int y = baseY + (int) ((1.0F - rise) * h * 0.9F);
+        float roll = 0.0F;
+        float yaw = 180.0F - 22.0F;
+        if (oppUntil > t) {
+            roll = (oppLane == 0 ? 0.12F : oppLane == 3 ? -0.12F : 0.0F) + (float) Math.sin(t * 0.09D) * 0.03F;
+            if (oppLane == 1) {
+                y += (int) (h * 0.03F);
+            }
+            if (oppLane == 2) {
+                y -= (int) (h * 0.03F);
+            }
+        } else {
+            roll = (float) Math.sin(t * 0.004D) * 0.015F;
+        }
+        drawLiving(g, colossus, x, y, scale, yaw, roll);
+        if (hands) {
+            drawHands(g, x, (int) w, (int) h, rise < 0.99F ? rise * 0.7F : 1.0F);
+        }
+    }
+
     /** The two hands the Colossus grabs the edge of the window with, before he pulls himself in. */
-    private void drawHands(GuiGraphics g, int centerX, float intro) {
-        float k = Mth.clamp(intro / 0.55F, 0.0F, 1.0F);
-        int slide = (int) (k * 0 + (1.0F - Math.min(1.0F, intro * 4.0F)) * 40.0F);
+    private void drawHands(GuiGraphics g, int centerX, int w, int h, float intro) {
+        if (intro >= 0.7F) {
+            return;
+        }
+        int slide = (int) ((1.0F - Math.min(1.0F, intro * 4.0F)) * 40.0F);
         for (int side = -1; side <= 1; side += 2) {
-            int hx = centerX + side * (int) (this.height * 0.14F);
-            int top = this.height - 34 + slide;
-            g.fill(hx - 28, top, hx + 28, this.height + 4, 0xFF050008);
+            int hx = centerX + side * (int) (h * 0.14F);
+            int top = h - 34 + slide;
+            g.fill(hx - 28, top, hx + 28, h + 4, 0xFF050008);
             for (int f = 0; f < 4; f++) {
                 int fx = hx - 27 + f * 14;
                 int fh = 26 + (f == 1 || f == 2 ? 6 : 0);
