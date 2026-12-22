@@ -29,12 +29,17 @@ public class BattleEvents {
         if (!overworld && !riftDimension) {
             return;
         }
-        if (overworld) {
+        if (overworld || riftDimension) {
             ChunkJournal.tickTasks(level);
+        }
+        if (overworld) {
             ChunkJournal.tickRecording(level);
         }
         if (com.catastrophes.Config.BATTLE_ENABLED.get() || BattleManager.isActive()) {
             BattleManager.tick(level);
+        }
+        if (riftDimension && SilenceEnding.shouldKeepGhosts()) {
+            SilenceEnding.tickAmbient(level);
         }
     }
 
@@ -78,6 +83,7 @@ public class BattleEvents {
     @SubscribeEvent
     public void onServerStopped(ServerStoppedEvent event) {
         BattleManager.onServerStopped();
+        SilenceEnding.onServerStopped();
         ChunkJournal.clearTasks();
     }
 }
