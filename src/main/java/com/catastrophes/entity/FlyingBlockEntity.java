@@ -19,6 +19,7 @@ import net.minecraft.world.phys.Vec3;
 public class FlyingBlockEntity extends Entity {
     public static final int MODE_PULL = 0;
     public static final int MODE_LIFT = 1;
+    public static final int MODE_SILENCE_DRIFT = 2;
 
     private static final AtomicInteger COUNT = new AtomicInteger();
 
@@ -34,6 +35,16 @@ public class FlyingBlockEntity extends Entity {
             SynchedEntityData.defineId(FlyingBlockEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> DATA_TZ =
             SynchedEntityData.defineId(FlyingBlockEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_DRIFT_X =
+            SynchedEntityData.defineId(FlyingBlockEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_DRIFT_Y =
+            SynchedEntityData.defineId(FlyingBlockEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_DRIFT_Z =
+            SynchedEntityData.defineId(FlyingBlockEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_DRIFT_PHASE =
+            SynchedEntityData.defineId(FlyingBlockEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> DATA_DRIFT_LIFETIME =
+            SynchedEntityData.defineId(FlyingBlockEntity.class, EntityDataSerializers.INT);
 
     private Vec3 vel = Vec3.ZERO;
     private int liftTicksLeft;
@@ -75,6 +86,23 @@ public class FlyingBlockEntity extends Entity {
         return true;
     }
 
+    public static boolean spawnSilenceDrift(ServerLevel level, Vec3 position, BlockState state,
+                                            Vec3 drift, float phase, int lifetime) {
+        if (!hasRoom(1)) return false;
+        FlyingBlockEntity e = ModEntities.FLYING_BLOCK.get().create(level);
+        if (e == null) return false;
+        e.setPos(position.x, position.y, position.z);
+        e.entityData.set(DATA_STATE, state);
+        e.entityData.set(DATA_MODE, MODE_SILENCE_DRIFT);
+        e.entityData.set(DATA_DRIFT_X, (float) drift.x);
+        e.entityData.set(DATA_DRIFT_Y, (float) drift.y);
+        e.entityData.set(DATA_DRIFT_Z, (float) drift.z);
+        e.entityData.set(DATA_DRIFT_PHASE, phase);
+        e.entityData.set(DATA_DRIFT_LIFETIME, Math.max(0, lifetime));
+        level.addFreshEntity(e);
+        return true;
+    }
+
     public static boolean spawnLift(ServerLevel level, BlockPos pos, BlockState state, int ticks, int driftX, int driftZ) {
         if (!hasRoom(1)) {
             return false;
@@ -100,6 +128,10 @@ public class FlyingBlockEntity extends Entity {
         return this.entityData.get(DATA_MODE) == MODE_LIFT;
     }
 
+    public boolean isSilenceDrift() {
+        return this.entityData.get(DATA_MODE) == MODE_SILENCE_DRIFT;
+    }
+
     @Override
     protected void defineSynchedData() {
         this.entityData.define(DATA_STATE, Blocks.STONE.defaultBlockState());
@@ -108,6 +140,11 @@ public class FlyingBlockEntity extends Entity {
         this.entityData.define(DATA_TX, 0.0F);
         this.entityData.define(DATA_TY, 0.0F);
         this.entityData.define(DATA_TZ, 0.0F);
+        this.entityData.define(DATA_DRIFT_X, 0.0F);
+        this.entityData.define(DATA_DRIFT_Y, 0.0F);
+        this.entityData.define(DATA_DRIFT_Z, 0.0F);
+        this.entityData.define(DATA_DRIFT_PHASE, 0.0F);
+        this.entityData.define(DATA_DRIFT_LIFETIME, 0);
     }
 
     @Override
@@ -131,10 +168,29 @@ public class FlyingBlockEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
-        if (this.entityData.get(DATA_MODE) == MODE_LIFT) {
+        int mode = this.entityData.get(DATA_MODE);
+        if (mode == MODE_LIFT) {
             tickLift();
+        } else if (mode == MODE_SILENCE_DRIFT) {
+            tickSilenceDrift();
         } else {
             tickPull();
+        }
+    }
+
+    private void tickSilenceDrift() {
+        double phase = this.entityData.get(DATA_DRIFT_PHASE);
+        double bob = Math.sin((this.tickCount + phase) * 0.035D) * 0.006D;
+        this.setPos(this.getX() + this.entityData.get(DATA_DRIFT_X),
+                this.getY() + this.entityData.get(DATA_DRIFT_Y) + bob,
+                this.getZ() + this.entityData.get(DATA_DRIFT_Z));
+        if (this.level().isClientSide && this.tickCount % 9 == 0) {
+            this.level().addParticle(net.minecraft.core.particles.ParticleTypes.ASH,
+                    this.getX(), this.getY(), this.getZ(), 0.0D, 0.004D, 0.0D);
+        }
+        if (!this.level().isClientSide) {
+            int lifetime = this.entityData.get(DATA_DRIFT_LIFETIME);
+            if (lifetime > 0 && this.tickCount >= lifetime) this.discard();
         }
     }
 

@@ -2237,7 +2237,7 @@ public final class BattleManager {
             if (inst != null) {
                 inst.removeModifier(HP_MOD);
             }
-            if (player.level() == s.level && s.returnLevel != s.level) {
+            if (player.level() == s.level && s.returnLevel != s.level && !SilenceEnding.shouldKeepGhosts()) {
                 Vec3 home = s.originPositions.getOrDefault(id,
                         Vec3.atBottomCenterOf(s.returnGround).add(0.5D, 1.0D, 0.5D));
                 float yaw = s.originYaw.getOrDefault(id, player.getYRot());
