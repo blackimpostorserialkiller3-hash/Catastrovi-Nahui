@@ -77,4 +77,6 @@ Chase («Не оглядывайся»): violet concrete slabs with hanging chai
 
 FNF arena is a concept pass: navy sky, big pink planet with white track arcs (from the hand drawn sketch), and a spinning vortex behind the stage whose speed, colour and glow follow the song phase and the hits. Layout (player left, Colossus right) was not changed.
 
+Preview without a fight (op): `/catastrophe cine <glitch|iris|rift|shatter|pulse|drop|rise|tvoff|tvon|rewind|stop>` and `/catastrophe cine card <stage>`. Client config `screenShake` and `flashStrength` (0..1) tone down shake and white flashes.
+
 Nothing here has been verified in a live in-game session yet.

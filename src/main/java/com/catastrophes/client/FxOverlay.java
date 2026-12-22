@@ -1,5 +1,6 @@
 package com.catastrophes.client;
 
+import com.catastrophes.ClientConfig;
 import com.catastrophes.CatastrophesMod;
 import com.mojang.math.Axis;
 import java.util.List;
@@ -41,7 +42,7 @@ public final class FxOverlay {
     }
 
     public static float shake() {
-        return shakeTicks > 0 ? shakeStrength * Math.min(1.0F, shakeTicks / 10.0F) : 0.0F;
+        return shakeTicks > 0 ? shakeStrength * Math.min(1.0F, shakeTicks / 10.0F) * ClientConfig.SCREEN_SHAKE.get().floatValue() : 0.0F;
     }
 
     public static void trigger(String kind, int ticks, float strength) {
@@ -140,7 +141,7 @@ public final class FxOverlay {
             g.fill(0, 0, w, h, ((int) (Mth.clamp(black, 0.0F, 1.0F) * 255.0F) << 24));
         }
         if (white > 0.0F) {
-            g.fill(0, 0, w, h, ((int) (Mth.clamp(white, 0.0F, 1.0F) * 255.0F) << 24) | 0xFFFFFF);
+            g.fill(0, 0, w, h, ((int) (Mth.clamp(white, 0.0F, 1.0F) * 255.0F * ClientConfig.FLASH_STRENGTH.get().floatValue()) << 24) | 0xFFFFFF);
         }
         if (dialogueLeft > 0) {
             drawDialogue(g, w, h);

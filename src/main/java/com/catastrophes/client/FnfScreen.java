@@ -865,7 +865,7 @@ public class FnfScreen extends Screen {
             return 0.0F;
         }
         float envelope = (float) (1.0D - elapsed / 260.0D);
-        return cameraKickStrength * envelope * envelope;
+        return cameraKickStrength * envelope * envelope * ClientConfig.SCREEN_SHAKE.get().floatValue();
     }
 
     // Palette of the three song phases: navy sky + pink planet (the hand drawn concept), then the sky bleeds violet and finally red.

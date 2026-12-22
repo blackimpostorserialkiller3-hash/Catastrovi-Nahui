@@ -1,6 +1,7 @@
 package com.catastrophes.client;
 
 import com.catastrophes.CatastrophesMod;
+import com.catastrophes.ClientConfig;
 import java.util.Locale;
 import java.util.Random;
 import net.minecraft.client.Minecraft;
@@ -151,6 +152,10 @@ public final class CineOverlay {
         return (Mth.clamp(alpha, 0, 255) << 24) | (rgb & 0xFFFFFF);
     }
 
+    private static int flashAlpha(float alpha) {
+        return (int) (alpha * ClientConfig.FLASH_STRENGTH.get().floatValue());
+    }
+
     private static float smooth(float x) {
         x = Mth.clamp(x, 0.0F, 1.0F);
         return x * x * (3.0F - 2.0F * x);
@@ -229,7 +234,7 @@ public final class CineOverlay {
             g.fill(x0 - off, y, x1 - off, y + Math.max(1, bh / 2), a(46, 0xFFFFFF));
         }
         if (r.nextFloat() < 0.12F * c) {
-            g.fill(0, 0, w, h, a(70, 0xFFFFFF));
+            g.fill(0, 0, w, h, a(flashAlpha(70.0F), 0xFFFFFF));
         }
         int scan = (int) (50.0F * c);
         if (scan > 0) {
@@ -353,7 +358,7 @@ public final class CineOverlay {
         }
         float flash = Mth.clamp(1.0F - Math.abs(p - 0.45F) / 0.05F, 0.0F, 1.0F);
         if (flash > 0.0F) {
-            g.fill(0, 0, w, h, a((int) (255.0F * flash), 0xFFFFFF));
+            g.fill(0, 0, w, h, a(flashAlpha(255.0F * flash), 0xFFFFFF));
         }
     }
 
@@ -503,7 +508,7 @@ public final class CineOverlay {
         }
         float white = Mth.clamp((p - 0.90F) / 0.10F, 0.0F, 1.0F);
         if (white > 0.0F) {
-            g.fill(0, 0, w, h, a((int) (255 * white), 0xFFFFFF));
+            g.fill(0, 0, w, h, a(flashAlpha(255.0F * white), 0xFFFFFF));
         }
     }
 }

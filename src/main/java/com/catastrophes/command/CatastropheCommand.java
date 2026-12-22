@@ -54,6 +54,14 @@ public class CatastropheCommand {
                                         .executes(c -> battleStage(c.getSource(), stage(c.getArgument("stage", String.class))))))
                         .then(Commands.literal("abort").executes(c -> battleAbort(c.getSource()))))
                 .then(Commands.literal("fnf").executes(c -> fnf(c.getSource())))
+                .then(Commands.literal("cine")
+                        .then(Commands.literal("card")
+                                .then(Commands.argument("stage", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(stageNames(), b))
+                                        .executes(c -> previewCard(c.getSource(), stage(c.getArgument("stage", String.class))))))
+                        .then(Commands.argument("effect", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(EFFECTS, b))
+                                .executes(c -> previewEffect(c.getSource(), c.getArgument("effect", String.class)))))
                 .then(Commands.literal("restore").executes(c -> restore(c.getSource())))
                 .then(Commands.literal("story")
                         .then(Commands.literal("status").executes(c -> status(c.getSource())))
@@ -158,6 +166,34 @@ public class CatastropheCommand {
 
     private static int fnf(CommandSourceStack source) throws CommandSyntaxException {
         ModNetwork.send(source.getPlayerOrException(), new Packets.FnfStart(true));
+        return 1;
+    }
+
+    private static final java.util.List<String> EFFECTS = java.util.List.of(
+            "glitch", "iris", "rift", "shatter", "pulse", "drop", "rise", "tvoff", "tvon", "rewind", "stop");
+
+    private static int previewEffect(CommandSourceStack source, String effect) throws CommandSyntaxException {
+        if (!EFFECTS.contains(effect)) {
+            source.sendFailure(Component.literal("Unknown effect: " + effect));
+            return 0;
+        }
+        String kind = switch (effect) {
+            case "rise" -> "drop";
+            case "tvoff", "tvon" -> "tv";
+            default -> effect;
+        };
+        int ticks = "rewind".equals(effect) ? 1340 : 100;
+        float arg = switch (effect) {
+            case "rise", "tvon" -> 1.0F;
+            case "rewind" -> 72000.0F;
+            default -> 0.0F;
+        };
+        ModNetwork.send(source.getPlayerOrException(), new Packets.Cine(kind, ticks, 0xFFB070FF, arg));
+        return 1;
+    }
+
+    private static int previewCard(CommandSourceStack source, Stage stage) throws CommandSyntaxException {
+        BattleManager.previewCard(source.getPlayerOrException(), stage);
         return 1;
     }
 

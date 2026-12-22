@@ -21,5 +21,12 @@ public class ClientConfig {
             .comment("FNF arrows scroll downwards instead of upwards")
             .define("fnfDownscroll", false);
 
+    public static final ForgeConfigSpec.DoubleValue SCREEN_SHAKE = B
+            .comment("Camera shake strength, 0 turns it off")
+            .defineInRange("screenShake", 1.0D, 0.0D, 1.0D);
+    public static final ForgeConfigSpec.DoubleValue FLASH_STRENGTH = B
+            .comment("Brightness of white flashes, lower it if flashes are uncomfortable")
+            .defineInRange("flashStrength", 1.0D, 0.0D, 1.0D);
+
     public static final ForgeConfigSpec SPEC = B.build();
 }

@@ -460,6 +460,14 @@ public final class BattleManager {
         }
     }
 
+    /** Shows one stage title card to a single player, for the preview command. */
+    public static void previewCard(ServerPlayer player, Stage stage) {
+        Card c = cardFor(stage);
+        if (!c.title().isEmpty()) {
+            ModNetwork.send(player, new Packets.Cinematic(c.kicker() + "|" + c.title(), c.subtitle(), 120, c.accent()));
+        }
+    }
+
     static void cine(String kind, int ticks, int accent, float arg) {
         forMembers(p -> ModNetwork.send(p, new Packets.Cine(kind, ticks, accent, arg)));
     }
