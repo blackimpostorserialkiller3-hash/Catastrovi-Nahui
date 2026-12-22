@@ -8,7 +8,7 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetwork {
-    private static final String VERSION = "2";
+    private static final String VERSION = "3";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(CatastrophesMod.MODID, "main"), () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -25,6 +25,7 @@ public final class ModNetwork {
         CHANNEL.registerMessage(id++, Packets.Cinematic.class, Packets.Cinematic::encode, Packets.Cinematic::decode, Packets.Cinematic::handle);
         CHANNEL.registerMessage(id++, Packets.Choice.class, Packets.Choice::encode, Packets.Choice::decode, Packets.Choice::handle);
         CHANNEL.registerMessage(id++, Packets.ChoiceResult.class, Packets.ChoiceResult::encode, Packets.ChoiceResult::decode, Packets.ChoiceResult::handle);
+        CHANNEL.registerMessage(id++, Packets.Cine.class, Packets.Cine::encode, Packets.Cine::decode, Packets.Cine::handle);
     }
 
     public static void send(ServerPlayer player, Object message) {

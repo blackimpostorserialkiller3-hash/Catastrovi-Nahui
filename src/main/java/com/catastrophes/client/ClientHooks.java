@@ -20,6 +20,10 @@ public final class ClientHooks {
         FxOverlay.showCinematic(title, subtitle, ticks, accent);
     }
 
+    public static void cine(String kind, int ticks, int accent, float arg) {
+        CineOverlay.start(kind, ticks, accent, arg);
+    }
+
     public static void dialogue(String speaker, String text, int ticks) {
         FxOverlay.showDialogue(speaker, text.replace("{name}", userName()), ticks);
     }

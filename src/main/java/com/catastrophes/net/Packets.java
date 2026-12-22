@@ -146,6 +146,38 @@ public final class Packets {
         }
     }
 
+    /** Client side cinematic director: stage transitions, rewind, TV-off. kind selects the effect. */
+    public static class Cine {
+        public final String kind;
+        public final int ticks;
+        public final int accent;
+        public final float arg;
+
+        public Cine(String kind, int ticks, int accent, float arg) {
+            this.kind = kind;
+            this.ticks = ticks;
+            this.accent = accent;
+            this.arg = arg;
+        }
+
+        public static void encode(Cine m, FriendlyByteBuf buf) {
+            buf.writeUtf(m.kind, 32);
+            buf.writeVarInt(m.ticks);
+            buf.writeInt(m.accent);
+            buf.writeFloat(m.arg);
+        }
+
+        public static Cine decode(FriendlyByteBuf buf) {
+            return new Cine(buf.readUtf(32), buf.readVarInt(), buf.readInt(), buf.readFloat());
+        }
+
+        public static void handle(Cine m, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> ClientHooks.cine(m.kind, m.ticks, m.accent, m.arg)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
     public static class FnfResult {
         public final boolean win;
         public final String rank;

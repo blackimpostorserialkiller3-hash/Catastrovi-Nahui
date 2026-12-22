@@ -67,4 +67,14 @@ Client config: `fnfOffsetMs`, `desktopOverlay` (F10 closes the desktop window), 
 
 **Stability note:** `desktopOverlay` is experimental and is disabled by default. The desktop window now requests a Minecraft-compatible OpenGL 3.2 core context, keeps its own LWJGL capabilities, composites with a core-profile shader, and restores Minecraft's main context in a `finally` path. Initialization or rendering failures disable the overlay and leave the Colossus inside the FNF screen. Keep it disabled if your graphics driver or window-management mods still cause native instability. If a custom chart in `config/catastrophes/fnf-chart.json` is malformed, the mod now falls back to the bundled chart and writes the reason to `latest.log`.
 
+### Cinematics (client, `CineOverlay` + `FxOverlay`)
+
+Every stage change is a cut: a stage-specific cover effect (glitch, iris, rift sweep, glass crack, heartbeat, falling curtain, CRT switch-off), the stage switches at the middle of the cover, then a letterboxed Russian title card with the stage name. The server sends one `Packets.Cine(kind, ticks, accent, arg)` per effect, so new effects are one `case` in `CineOverlay`.
+
+Bad ending «Тишина» now plays out in the overworld (the fight itself is in the Rift dimension): the Colossus says «Тишина.», the screen switches off like a TV, the ghosts wake up in the erased overworld around where the Colossus first appeared, the Hunter talks, and on «да» the rollback plays with a full rewind overlay: spinning clock, day counter counting down to 0, tape noise, speed lines, restoration progress bar, whiteout. Rewind length is `SilenceEnding.REWIND_TICKS` (client constant must match).
+
+Chase («Не оглядывайся»): violet concrete slabs with hanging chains and soul lanterns; the Colossus drags a white halo and swaying grey chains of dust particles behind the wall.
+
+FNF arena is a concept pass: navy sky, big pink planet with white track arcs (from the hand drawn sketch), and a spinning vortex behind the stage whose speed, colour and glow follow the song phase and the hits. Layout (player left, Colossus right) was not changed.
+
 Nothing here has been verified in a live in-game session yet.

@@ -57,6 +57,8 @@ public class FnfScreen extends Screen {
     private int hitLane = -1;
     private int fnfPhase = -1;
     private double phaseChangedAt = -99999.0D;
+    private double vortexAngle;
+    private double vortexLastT = Double.NaN;
     private double lastPlayerHitAt = -99999.0D;
     private double lastPlayerMissAt = -99999.0D;
     private double lastOpponentHitAt = -99999.0D;
@@ -621,7 +623,52 @@ public class FnfScreen extends Screen {
 
     private static void end(BufferBuilder bb) {
         BufferUploader.drawWithShader(bb.end());
+        RenderSystem.defaultBlendFunc();
         RenderSystem.enableCull();
+    }
+
+    /** Same as begin(), but light adds up instead of covering: glows, rays, sparks. */
+    private static BufferBuilder beginAdditive() {
+        BufferBuilder bb = begin();
+        RenderSystem.blendFunc(com.mojang.blaze3d.platform.GlStateManager.SourceFactor.SRC_ALPHA,
+                com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE);
+        return bb;
+    }
+
+    private static void triC(BufferBuilder bb, Matrix4f m, float x1, float y1, int c1, float x2, float y2, int c2,
+                             float x3, float y3, int c3) {
+        vtx(bb, m, x1, y1, c1);
+        vtx(bb, m, x2, y2, c2);
+        vtx(bb, m, x3, y3, c3);
+    }
+
+    /** A straight, thick, quad-built line segment. */
+    private static void seg(BufferBuilder bb, Matrix4f m, float x0, float y0, float x1, float y1, float thick, int argb) {
+        float dx = x1 - x0;
+        float dy = y1 - y0;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 0.001F) {
+            return;
+        }
+        float nx = -dy / len * thick * 0.5F;
+        float ny = dx / len * thick * 0.5F;
+        tri(bb, m, x0 - nx, y0 - ny, x0 + nx, y0 + ny, x1 + nx, y1 + ny, argb);
+        tri(bb, m, x0 - nx, y0 - ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, argb);
+    }
+
+    private static float hash01(int n) {
+        int h = n * 374761393 + 668265263;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= h >>> 16;
+        return (h & 0xFFFFFF) / 16777215.0F;
+    }
+
+    private static float decay(double age, double length) {
+        if (age < 0.0D || age >= length) {
+            return 0.0F;
+        }
+        float k = (float) (1.0D - age / length);
+        return k * k;
     }
 
     private static void vtx(BufferBuilder bb, Matrix4f m, float x, float y, int argb) {
@@ -821,34 +868,234 @@ public class FnfScreen extends Screen {
         return cameraKickStrength * envelope * envelope;
     }
 
+    // Palette of the three song phases: navy sky + pink planet (the hand drawn concept), then the sky bleeds violet and finally red.
+    private static final int[] SKY_TOP = {0xFF020A52, 0xFF08063F, 0xFF12020F};
+    private static final int[] SKY_LOW = {0xFF0A1680, 0xFF2A0F6E, 0xFF45082F};
+    private static final int[] GROUND_TOP = {0xFFFF4466, 0xFFE63564, 0xFFB81B3E};
+    private static final int[] GROUND_LOW = {0xFFC02850, 0xFF8C1C4C, 0xFF4A0A22};
+    private static final int[] ARC_COLOR = {0xFFFFFFFF, 0xFFD6F3FF, 0xFFFFB6CF};
+    // The horizon of the planet, left to right (fraction of the screen height); the hill slopes down towards the boss side.
+    private static final float[] HORIZON = {0.33F, 0.322F, 0.318F, 0.326F, 0.346F, 0.378F, 0.43F, 0.505F, 0.60F, 0.70F, 0.79F};
+
+    private int phaseIndex() {
+        return Mth.clamp(fnfPhase, 1, 3) - 1;
+    }
+
+    private static int mix(int c0, int c1, float k) {
+        k = Mth.clamp(k, 0.0F, 1.0F);
+        int a = (int) Mth.lerp(k, (c0 >>> 24) & 255, (c1 >>> 24) & 255);
+        int r = (int) Mth.lerp(k, (c0 >> 16) & 255, (c1 >> 16) & 255);
+        int gr = (int) Mth.lerp(k, (c0 >> 8) & 255, (c1 >> 8) & 255);
+        int b = (int) Mth.lerp(k, c0 & 255, c1 & 255);
+        return (a << 24) | (r << 16) | (gr << 8) | b;
+    }
+
+    private float horizonY(float x) {
+        float u = Mth.clamp(x / Math.max(1.0F, this.width), 0.0F, 1.0F) * (HORIZON.length - 1);
+        int i = Math.min(HORIZON.length - 2, (int) u);
+        float f = u - i;
+        f = f * f * (3.0F - 2.0F * f);
+        return Mth.lerp(f, HORIZON[i], HORIZON[i + 1]) * this.height;
+    }
+
     private void drawBackdrop(GuiGraphics g, double t) {
         int accent = phaseAccent();
-        int top = fnfPhase == 3 ? 0xFF08010C : (fnfPhase == 2 ? 0xFF020813 : 0xFF03030B);
-        int bottom = fnfPhase == 3 ? 0xFF1B061B : (fnfPhase == 2 ? 0xFF07101D : 0xFF0D0718);
-        g.fillGradient(0, 0, this.width, this.height, top, bottom);
+        int ph = phaseIndex();
+        int horizonLow = (int) (this.height * 0.80F);
+        g.fillGradient(0, 0, this.width, horizonLow, SKY_TOP[ph], SKY_LOW[ph]);
+        g.fill(0, horizonLow, this.width, this.height, SKY_LOW[ph]);
         float beat = 0.5F + 0.5F * (float) Math.sin(t * 0.012D);
-        int glow = (int) ((fnfPhase == 3 ? 42 : 26) + beat * (fnfPhase == 3 ? 60 : 38));
-        int glowColor = (glow << 24) | (accent & 0x00FFFFFF);
-        g.fillGradient(0, 0, this.width / 2, this.height, glowColor, 0x00000000);
-        g.fillGradient(this.width / 2, 0, this.width, this.height, 0x00000000, glowColor);
-        // Deep-space star field, seeded by index so it does not shimmer randomly between frames.
-        for (int i = 0; i < 74; i++) {
+        drawVortex(g, t, beat);
+        // Sparse stars, seeded by index so they do not shimmer randomly between frames.
+        for (int i = 0; i < 64; i++) {
             float baseX = (i * 131 % 997) / 997.0F;
-            float baseY = (i * 79 % 613) / 613.0F;
-            float drift = (float) ((t * (0.000006D + (i % 5) * 0.000001D)) % 1.0D);
-            float x = (baseX + drift * (i % 2 == 0 ? 1.0F : -1.0F) + 1.0F) % 1.0F;
-            float y = (baseY + (float) Math.sin(t * 0.00045D + i) * 0.006F) * this.height;
+            float baseY = (i * 79 % 613) / 613.0F * 0.62F;
+            float x = baseX * this.width;
+            float y = baseY * this.height;
             float twinkle = 0.45F + 0.55F * (float) Math.sin(t * 0.003D + i * 1.7D);
             int size = i % 11 == 0 ? 3 : (i % 3 == 0 ? 2 : 1);
-            int alpha = (int) (45 + twinkle * (i % 11 == 0 ? 145 : 95));
-            g.fill((int) (x * this.width), (int) y, (int) (x * this.width) + size,
-                    (int) y + size, (alpha << 24) | 0xE9DFFF);
+            int alpha = (int) (40 + twinkle * (i % 11 == 0 ? 150 : 95));
+            g.fill((int) x, (int) y, (int) x + size, (int) y + size, (alpha << 24) | 0xE9DFFF);
         }
-        // Distant rift rings.
-        drawOrbitRing(g, this.width * 0.18F, this.height * 0.47F, this.height * 0.22F, t * 0.00035D, 0x557F39D8);
-        drawOrbitRing(g, this.width * 0.82F, this.height * 0.48F, this.height * 0.18F, -t * 0.00042D, 0x4458D7F8);
-        drawOrbitRing(g, this.width * 0.50F, this.height * 0.44F, this.height * (0.16F + beat * 0.025F),
-                t * 0.0002D, (fnfPhase == 3 ? 0x665F1738 : 0x333B2C77));
+        // Distant rift rings around the central star.
+        drawOrbitRing(g, this.width * 0.50F, this.height * VORTEX_CY, this.height * (0.20F + beat * 0.02F),
+                t * 0.0002D, (fnfPhase == 3 ? 0x66FF5E9A : 0x447F9CFF));
+        drawOrbitRing(g, this.width * 0.50F, this.height * VORTEX_CY, this.height * 0.29F, -t * 0.00028D, 0x33FFFFFF);
+        // The glow of the atmosphere behind the horizon.
+        int glow = (int) ((fnfPhase == 3 ? 50 : 30) + beat * (fnfPhase == 3 ? 60 : 36));
+        g.fillGradient(0, (int) (this.height * 0.10F), this.width, (int) (this.height * 0.46F),
+                0x00000000, (glow << 24) | (accent & 0x00FFFFFF));
+    }
+
+    private static final float VORTEX_CY = 0.27F;
+    private static final int VORTEX_ARMS = 5;
+    private static final int[] VORTEX_INNER = {0xFFE2D0FF, 0xFFD4F6FF, 0xFFFFE0EA};
+    private static final int[] VORTEX_OUTER = {0xFF4B2BD6, 0xFF2F6BFF, 0xFFE02060};
+
+    /** The big spinning rift behind the stage: spiral arms, debris being swallowed, an accretion ring around a dark eye. */
+    private void drawVortex(GuiGraphics g, double t, float beat) {
+        int w = this.width;
+        int h = this.height;
+        int ph = phaseIndex();
+        double dt = Double.isNaN(vortexLastT) ? 16.0D : Mth.clamp((float) (t - vortexLastT), 0.0F, 60.0F);
+        vortexLastT = t;
+        float flare = decay(t - phaseChangedAt, 1500.0D);
+        float surge = Math.max(decay(t - lastOpponentHitAt, 380.0D), decay(t - lastPlayerHitAt, 300.0D) * 0.7F);
+        vortexAngle += dt * 0.00032D * (1.0D + ph * 0.55D + surge * 1.8D + flare * 3.2D);
+        float cx = w * 0.5F;
+        float cy = h * VORTEX_CY;
+        float radius = h * (0.80F + beat * 0.03F + flare * 0.12F + surge * 0.03F);
+        float eye = h * (0.062F + beat * 0.004F);
+        float flat = 0.62F;
+        int inner = VORTEX_INNER[ph];
+        int outer = VORTEX_OUTER[ph];
+        float spin = (float) vortexAngle;
+        g.flush();
+
+        BufferBuilder bb = beginAdditive();
+        Matrix4f m = g.pose().last().pose();
+        // god rays
+        for (int i = 0; i < 7; i++) {
+            float a = spin * 0.35F + i * Mth.TWO_PI / 7.0F;
+            float half = 0.07F + 0.03F * (float) Math.sin(t * 0.0013D + i);
+            float len = radius * 1.35F;
+            int c0 = ((int) (44 + surge * 40 + flare * 50) << 24) | (inner & 0x00FFFFFF);
+            int c1 = inner & 0x00FFFFFF;
+            triC(bb, m, cx, cy, c0,
+                    cx + Mth.cos(a - half) * len, cy + Mth.sin(a - half) * len * flat, c1,
+                    cx + Mth.cos(a + half) * len, cy + Mth.sin(a + half) * len * flat, c1);
+        }
+        // spiral arms; the outer half is also drawn twice, slightly rotated, to give the arms a soft body
+        int points = 120;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int k = 0; k < VORTEX_ARMS; k++) {
+                float base = k * Mth.TWO_PI / VORTEX_ARMS + spin + (pass == 0 ? 0.0F : 0.12F);
+                for (int i = 2; i <= points; i += pass == 0 ? 1 : 2) {
+                    float sFrac = i / (float) points;
+                    float rr = eye * 1.15F + (radius - eye * 1.15F) * (float) Math.pow(sFrac, 1.25D);
+                    float ang = base + 5.4F * (float) Math.pow(1.0F - sFrac, 0.85D);
+                    float x = cx + Mth.cos(ang) * rr;
+                    float y = cy + Mth.sin(ang) * rr * flat;
+                    float shimmer = 0.55F + 0.45F * (float) Math.sin(sFrac * 38.0F - t * 0.004D + k * 1.7D);
+                    float size = 2.5F + 12.0F * (float) Math.pow(sFrac, 0.8D) * (pass == 0 ? 1.0F : 1.6F);
+                    int alpha = (int) ((pass == 0 ? 120.0F : 46.0F) * (float) Math.pow(1.0F - sFrac, 0.7D) * (0.55F + 0.45F * shimmer)
+                            * (1.0F + surge * 0.8F + flare * 0.8F));
+                    int color = (Mth.clamp(alpha, 0, 255) << 24) | (mix(inner, outer, sFrac) & 0x00FFFFFF);
+                    rect(bb, m, x - size, y - size * 0.7F, x + size, y + size * 0.7F, color);
+                }
+            }
+        }
+        // chunks of the world being swallowed
+        int debris = 40;
+        for (int i = 0; i < debris; i++) {
+            float life = (float) ((t * 0.000045D * (1.0D + ph * 0.4D) + i / (float) debris + hash01(i) * 0.37D) % 1.0D);
+            if (life < 0.0F) {
+                life += 1.0F;
+            }
+            float sFrac = 1.0F - life;
+            float rr = eye * 1.2F + (radius * 1.02F - eye * 1.2F) * (float) Math.pow(sFrac, 1.15D);
+            float ang = i * 2.39996F + spin * 1.35F + 5.4F * (float) Math.pow(1.0F - sFrac, 0.85D);
+            float x = cx + Mth.cos(ang) * rr;
+            float y = cy + Mth.sin(ang) * rr * flat;
+            float size = (2.0F + 8.0F * sFrac) * (0.8F + 0.5F * hash01(i + 77));
+            float fade = Math.min(1.0F, life * 6.0F) * Math.min(1.0F, (1.0F - life) * 5.0F);
+            rect(bb, m, x - size, y - size, x + size, y + size, ((int) (170 * fade) << 24) | 0xFFE8F4);
+        }
+        // shockwaves from the hits
+        shockwave(bb, m, t - lastOpponentHitAt, w * 0.88F, h * 0.56F, h, inner);
+        shockwave(bb, m, t - lastPlayerHitAt, w * 0.14F, h * 0.60F, h * 0.7F, 0xFF7CF5FF);
+        // lightning from the eye to the ground in the later songs
+        if (ph >= 1) {
+            long bucket = (long) (t / 120.0D);
+            float chance = ph == 1 ? 0.45F : 0.80F;
+            if (hash01((int) bucket) < chance) {
+                float a0 = hash01((int) bucket + 11) * Mth.TWO_PI;
+                float x0 = cx + Mth.cos(a0) * radius * 0.55F;
+                float y0 = cy + Mth.sin(a0) * radius * 0.55F * flat;
+                float x1 = w * (0.1F + 0.8F * hash01((int) bucket + 29));
+                float y1 = horizonY(x1);
+                float px = x0;
+                float py = y0;
+                int steps = 11;
+                for (int i = 1; i <= steps; i++) {
+                    float k = i / (float) steps;
+                    float nx = Mth.lerp(k, x0, x1) + (hash01((int) bucket * 31 + i) - 0.5F) * 46.0F * (1.0F - Math.abs(k - 0.5F));
+                    float ny = Mth.lerp(k, y0, y1);
+                    seg(bb, m, px, py, nx, ny, 7.0F, 0x30000000 | (inner & 0x00FFFFFF));
+                    seg(bb, m, px, py, nx, ny, 2.0F, 0xDDFFFFFF);
+                    px = nx;
+                    py = ny;
+                }
+            }
+        }
+        end(bb);
+
+        // the dark eye, with a hot accretion ring around it
+        BufferBuilder disc = begin();
+        Matrix4f m2 = g.pose().last().pose();
+        int discSegs = 30;
+        for (int i = 0; i < discSegs; i++) {
+            float a0 = i * Mth.TWO_PI / discSegs;
+            float a1 = (i + 1) * Mth.TWO_PI / discSegs;
+            tri(disc, m2, cx, cy, cx + Mth.cos(a0) * eye, cy + Mth.sin(a0) * eye * flat,
+                    cx + Mth.cos(a1) * eye, cy + Mth.sin(a1) * eye * flat, 0xF2000000);
+        }
+        end(disc);
+        BufferBuilder ring = beginAdditive();
+        Matrix4f m3 = g.pose().last().pose();
+        int rseg = 72;
+        for (int i = 0; i < rseg; i++) {
+            float a0 = i * Mth.TWO_PI / rseg;
+            float a1 = (i + 1) * Mth.TWO_PI / rseg;
+            float am = (a0 + a1) * 0.5F;
+            float doppler = Math.max(0.0F, Mth.cos(am - 0.6F - spin * 0.4F));
+            int alpha = (int) (70.0F + 170.0F * doppler + surge * 60.0F);
+            int color = (Mth.clamp(alpha, 0, 255) << 24) | (mix(inner, 0xFFFFFFFF, doppler) & 0x00FFFFFF);
+            float r0 = eye * 1.0F;
+            float r1 = eye * (1.20F + 0.08F * beat);
+            triC(ring, m3, cx + Mth.cos(a0) * r0, cy + Mth.sin(a0) * r0 * flat, color,
+                    cx + Mth.cos(a0) * r1, cy + Mth.sin(a0) * r1 * flat, color & 0x00FFFFFF,
+                    cx + Mth.cos(a1) * r1, cy + Mth.sin(a1) * r1 * flat, color & 0x00FFFFFF);
+            triC(ring, m3, cx + Mth.cos(a0) * r0, cy + Mth.sin(a0) * r0 * flat, color,
+                    cx + Mth.cos(a1) * r1, cy + Mth.sin(a1) * r1 * flat, color & 0x00FFFFFF,
+                    cx + Mth.cos(a1) * r0, cy + Mth.sin(a1) * r0 * flat, color);
+        }
+        end(ring);
+    }
+
+    private static void shockwave(BufferBuilder bb, Matrix4f m, double age, float cx, float cy, float maxR, int color) {
+        if (age < 0.0D || age > 520.0D) {
+            return;
+        }
+        float k = (float) (age / 520.0D);
+        float r = maxR * 0.55F * (1.0F - (1.0F - k) * (1.0F - k));
+        int alpha = (int) (150.0F * (1.0F - k));
+        int segs = 44;
+        for (int i = 0; i < segs; i++) {
+            float a0 = i * Mth.TWO_PI / segs;
+            float a1 = (i + 1) * Mth.TWO_PI / segs;
+            seg(bb, m, cx + Mth.cos(a0) * r, cy + Mth.sin(a0) * r * 0.62F,
+                    cx + Mth.cos(a1) * r, cy + Mth.sin(a1) * r * 0.62F, 4.0F * (1.0F - k) + 1.0F,
+                    (alpha << 24) | (color & 0x00FFFFFF));
+        }
+    }
+
+    /** Dark frame around the stage: pulls the eye to the vortex and the lanes. */
+    private void drawVignette(GuiGraphics g) {
+        int w = this.width;
+        int h = this.height;
+        g.fillGradient(0, 0, w, (int) (h * 0.12F), 0x88000000, 0x00000000);
+        g.fillGradient(0, (int) (h * 0.86F), w, h, 0x00000000, 0xAA000000);
+        int side = (int) (w * 0.16F);
+        int n = 16;
+        for (int i = 0; i < n; i++) {
+            float k = 1.0F - i / (float) n;
+            int alpha = (int) (110 * k * k);
+            int x0 = i * side / n;
+            int x1 = (i + 1) * side / n;
+            g.fill(x0, 0, x1, h, alpha << 24);
+            g.fill(w - x1, 0, w - x0, h, alpha << 24);
+        }
     }
 
     private void drawOrbitRing(GuiGraphics g, float cx, float cy, float radius, double rotation, int color) {
@@ -863,150 +1110,116 @@ public class FnfScreen extends Screen {
 
     private void drawArenaFrame(GuiGraphics g, double t) {
         int accent = phaseAccent();
-        int alpha = 35 + (int) (25.0D * (0.5D + 0.5D * Math.sin(t * 0.01D)));
-        int faint = (alpha << 24) | (accent & 0x00FFFFFF);
-        int horizon = (int) (this.height * 0.70F);
-        // Stage horizon and perspective floor.
-        g.fill(0, horizon, this.width, horizon + 1, faint);
-        for (int i = 0; i < 13; i++) {
-            float p = (i + 1) / 13.0F;
-            int y = horizon + (int) (p * p * (this.height - horizon));
-            g.fill(0, y, this.width, y + 1, (int) (alpha * (1.0F - p * 0.55F)) << 24 | (accent & 0x00FFFFFF));
-        }
-        for (int i = -10; i <= 10; i++) {
-            float x = this.width * 0.5F + i * this.width * 0.075F;
-            g.fill((int) (this.width * 0.5F + (x - this.width * 0.5F) * 0.1F), horizon,
-                    (int) x, this.height, (alpha << 24) | (accent & 0x00FFFFFF));
-        }
-        // Two vertical character bays, inset borders and a central rift seam.
-        int left = (int) (this.width * 0.025F);
-        int right = (int) (this.width * 0.975F);
-        g.fill(left, 28, left + 1, this.height - 22, faint);
-        g.fill(right - 1, 28, right, this.height - 22, faint);
-        g.fill(this.width / 2 - 1, 36, this.width / 2 + 1, this.height - 24, 0x223BCAEE);
-        float pulse = 0.5F + 0.5F * (float) Math.sin(t * 0.008D);
-        int seamAlpha = (int) (28 + pulse * 55);
-        for (int i = 0; i < 7; i++) {
-            int y = (int) (this.height * (0.23F + i * 0.075F));
-            int x = this.width / 2 + (int) (Math.sin(t * 0.003D + i * 1.4D) * (10 + i * 3));
-            g.fill(x - 1, y, x + 2, y + 16 + i * 2, (seamAlpha << 24) | (accent & 0x00FFFFFF));
-        }
-        // Distant industrial skyline: a readable silhouette behind both performers.
-        drawArenaArchitecture(g, t, horizon, accent);
-        // The floor is now a real raised duel platform rather than only a perspective grid.
-        drawActorPlatform(g, this.width * 0.14F, horizon + this.height * 0.18F, this.width * 0.20F, accent, t, false);
-        drawActorPlatform(g, this.width * 0.88F, horizon + this.height * 0.18F, this.width * 0.20F, accent, t, true);
-        drawRiftGate(g, t, accent);
-        // Thin scanlines give the stage a deliberate arcade-display texture.
-        for (int y = 0; y < this.height; y += 5) {
-            g.fill(0, y, this.width, y + 1, 0x08000000);
-        }
-    }
-
-    private void drawArenaArchitecture(GuiGraphics g, double t, int horizon, int accent) {
+        int ph = phaseIndex();
         int w = this.width;
         int h = this.height;
-        float phaseHeat = fnfPhase == 3 ? 1.0F : (fnfPhase == 2 ? 0.55F : 0.0F);
-        int silhouette = fnfPhase == 3 ? 0xFF100614 : 0xFF050610;
-        int crackGlow = (fnfPhase == 3 ? 0xAAFF426D : 0x886F4CB7);
-        BufferBuilder obelisks = begin();
-        Matrix4f obeliskMatrix = g.pose().last().pose();
-        for (int i = 0; i < 17; i++) {
-            float x = (i * 73 % 997) / 997.0F * w;
-            float height = h * (0.10F + ((i * 29) % 15) * 0.018F);
-            float width = Math.max(10.0F, w * (0.012F + (i % 3) * 0.004F));
-            float top = horizon - height;
-            g.fill((int) (x - width * 0.5F), (int) top, (int) (x + width * 0.5F), horizon + 2, silhouette);
-            tri(obelisks, obeliskMatrix, x - width * 0.5F, top + 12.0F,
-                    x + width * 0.5F, top + 12.0F, x, top - height * 0.22F, silhouette);
-            if (i % 2 == 0) {
-                float crackX = x + (float) Math.sin(t * 0.001D + i) * width * 0.18F;
-                g.fill((int) crackX, (int) top + 18, (int) crackX + 2, horizon - 10, crackGlow);
+        float beat = 0.5F + 0.5F * (float) Math.sin(t * 0.008D);
+        int col = 4;
+        int gTop = GROUND_TOP[ph];
+        int gLow = GROUND_LOW[ph];
+        int y0 = (int) (h * 0.30F);
+        // The planet: a huge curved pink ground with a thick black rim, just like the drawing.
+        for (int x = 0; x < w; x += col) {
+            int yh = (int) horizonY(x + col * 0.5F);
+            int yNext = (int) horizonY(x + col * 1.5F);
+            float k0 = (yh - y0) / (float) Math.max(1, h - y0);
+            int c0 = mix(gTop, gLow, k0);
+            g.fillGradient(x, yh, x + col, h, c0, gLow);
+            int rimTop = Math.min(yh, yNext) - 4;
+            int rimBottom = Math.max(yh, yNext) + 2;
+            g.fill(x, rimTop, x + col, rimBottom, 0xFF000000);
+            int haloAlpha = (int) (34 + beat * 30 + (fnfPhase - 1) * 14);
+            g.fillGradient(x, rimTop - 22, x + col, rimTop, 0x00000000, (haloAlpha << 24) | (accent & 0x00FFFFFF));
+        }
+        // White running-track arcs. They are drawn only where they are on the ground.
+        int arc = ARC_COLOR[ph];
+        drawTrackArc(g, 0.0F, h * 1.12F, w * 0.80F, h * 0.64F, arc, 4);
+        drawTrackArc(g, -w * 0.10F, h * 1.20F, w * 0.42F, h * 0.56F, arc, 4);
+        drawTrackArc(g, 0.0F, h * 1.12F, w * 1.00F, h * 0.82F, (0x66 << 24) | (arc & 0x00FFFFFF), 2);
+        if (fnfPhase >= 3) {
+            // the ground cracks open in the last song
+            for (int i = 0; i < 9; i++) {
+                float cx = w * (0.08F + i * 0.105F);
+                float cy = horizonY(cx) + (h - horizonY(cx)) * (0.25F + ((i * 37) % 10) * 0.06F);
+                int len = (int) (h * (0.06F + (i % 3) * 0.03F));
+                int a2 = (int) (80 + beat * 110);
+                g.fill((int) cx, (int) cy, (int) cx + 2, (int) cy + len, (a2 << 24) | 0xFFD0D8);
+                g.fill((int) cx - 6, (int) cy + len / 2, (int) cx + 8, (int) cy + len / 2 + 2, (a2 << 24) | 0xFFD0D8);
             }
         }
-        end(obelisks);
-
-        // Broken monoliths hang in the same void realm used by the escape stage.
-        drawArenaPylon(g, (int) (w * 0.045F), horizon, h, accent, t, false, phaseHeat);
-        drawArenaPylon(g, (int) (w * 0.955F), horizon, h, accent, t, true, phaseHeat);
-        for (int i = 0; i < 12; i++) {
-            float x = (i * 113 % 997) / 997.0F * w;
-            float y = h * (0.18F + (i % 4) * 0.095F);
-            float width = 3.0F + (i % 3) * 2.0F;
-            g.fill((int) x, (int) y, (int) (x + width), (int) (y + h * 0.10F),
-                    i % 2 == 0 ? 0x665A2B87 : 0x66401D69);
+        drawRiftGate(g, t, accent);
+        // A few distant monoliths standing on the rim of the planet, on the boss side.
+        for (int i = 0; i < 5; i++) {
+            float x = w * (0.60F + i * 0.085F);
+            float yh = horizonY(x);
+            float mh = h * (0.05F + (i % 3) * 0.025F);
+            int mw = Math.max(8, w / 90);
+            g.fill((int) x, (int) (yh - mh), (int) x + mw, (int) yh, 0xFF000000);
+            g.fill((int) x + 2, (int) (yh - mh) + 2, (int) x + mw - 2, (int) yh - 4,
+                    (0xB0 << 24) | (accent & 0x00FFFFFF));
         }
-
-        // Two diagonal spotlights converge on the portal at the centre of the stage.
-        BufferBuilder beams = begin();
-        Matrix4f matrix = g.pose().last().pose();
-        int beamAlpha = fnfPhase == 3 ? 0x1D : 0x13;
-        tri(beams, matrix, w * 0.06F, h * 0.10F, w * 0.18F, h * 0.10F,
-                w * 0.48F, horizon, (beamAlpha << 24) | (0x7DEBFF));
-        tri(beams, matrix, w * 0.94F, h * 0.10F, w * 0.82F, h * 0.10F,
-                w * 0.52F, horizon, (beamAlpha << 24) | (0xB978FF));
-        end(beams);
+        drawVignette(g);
+        // Thin scanlines give the stage a deliberate arcade-display texture.
+        for (int y = 0; y < h; y += 5) {
+            g.fill(0, y, w, y + 1, 0x08000000);
+        }
     }
 
-    private void drawArenaPylon(GuiGraphics g, int x, int horizon, int h, int accent,
-                                double t, boolean right, float phaseHeat) {
-        int width = Math.max(14, this.width / 64);
-        int top = (int) (h * (0.12F + (right ? 0.02F : 0.0F)));
-        int left = right ? x - width : x;
-        g.fill(left - 8, top + 22, left + width + 8, horizon + 4, 0xCC050711);
-        g.fill(left, top, left + width, horizon, 0xFF101426);
-        g.fill(left + 3, top + 8, left + width - 3, horizon - 8, 0xFF080B17);
-        int pulse = (int) (90 + 85 * (0.5D + 0.5D * Math.sin(t * (0.004D + phaseHeat * 0.003D) + (right ? 1.2D : 0.0D))));
-        int glow = (pulse << 24) | (accent & 0x00FFFFFF);
-        g.fill(left + width / 2 - 2, top + 18, left + width / 2 + 2, horizon - 12, glow);
-        g.fill(left - 5, top + 18, left + width + 5, top + 22, (0xAA000000) | (accent & 0x00FFFFFF));
-        g.fill(left - 9, horizon - 7, left + width + 9, horizon + 2, 0xFF080B17);
-        drawOrbitRing(g, left + width / 2.0F, top + 30.0F, width * 1.2F,
-                t * (right ? -0.0008D : 0.0008D), (0x557777FF & 0xFF000000) | (accent & 0x00FFFFFF));
-    }
-
-    private void drawActorPlatform(GuiGraphics g, float cx, float cy, float width, int accent, double t, boolean bossSide) {
-        float half = width * 0.5F;
-        float depth = this.height * 0.085F;
-        float inset = width * 0.12F;
-        int top = bossSide ? 0xE0120A20 : 0xE0081722;
-        int edge = bossSide ? 0xFF9A55E8 : 0xFF45D7E8;
-        BufferBuilder bb = begin();
-        Matrix4f matrix = g.pose().last().pose();
-        tri(bb, matrix, cx - half, cy, cx + half, cy, cx + half - inset, cy + depth, top);
-        tri(bb, matrix, cx - half, cy, cx + half - inset, cy + depth, cx - half + inset, cy + depth, top);
-        tri(bb, matrix, cx - half, cy, cx + half, cy, cx + half, cy + 3.0F, edge);
-        tri(bb, matrix, cx - half, cy, cx - half + 3.0F, cy + depth, cx - half, cy + depth, edge);
-        end(bb);
-        float pulse = 0.5F + 0.5F * (float) Math.sin(t * 0.006D + (bossSide ? 1.0D : 0.0D));
-        int lineAlpha = (int) (55 + pulse * 75);
-        g.fill((int) (cx - half + inset), (int) cy + 5, (int) (cx + half - inset), (int) cy + 7,
-                (lineAlpha << 24) | (accent & 0x00FFFFFF));
-        g.fill((int) (cx - half + width * 0.32F), (int) (cy + depth * 0.54F),
-                (int) (cx + half - width * 0.32F), (int) (cy + depth * 0.54F + 2),
-                0x668CEBFF);
+    /** Top-right quarter of an ellipse around (cx, cy); stays inside the screen. */
+    private void drawTrackArc(GuiGraphics g, float cx, float cy, float rx, float ry, int color, int thick) {
+        int half = thick / 2;
+        int steps = 260;
+        for (int i = 0; i <= steps; i++) {
+            double ang = -Math.PI / 2.0D + (Math.PI / 2.0D) * i / steps;
+            float x = cx + (float) Math.cos(ang) * rx;
+            float y = cy + (float) Math.sin(ang) * ry;
+            if (x < 0 || x > this.width || y < 0 || y > this.height) {
+                continue;
+            }
+            if (y < horizonY(x) + 6) {
+                continue;
+            }
+            g.fill((int) x - half, (int) y - half, (int) x - half + thick, (int) y - half + thick, color);
+        }
     }
 
     private void drawRiftGate(GuiGraphics g, double t, int accent) {
         float cx = this.width * 0.5F;
-        float cy = this.height * 0.43F;
+        float cy = this.height * VORTEX_CY;
         float pulse = 0.5F + 0.5F * (float) Math.sin(t * (0.0035D + Math.max(0, fnfPhase - 1) * 0.001D));
-        float radius = this.height * (0.145F + pulse * 0.012F + Math.max(0, fnfPhase - 1) * 0.018F);
-        drawOrbitRing(g, cx, cy, radius * 1.22F, t * 0.00055D, (0x557A4DCE & 0xFF000000) | (accent & 0x00FFFFFF));
-        drawOrbitRing(g, cx, cy, radius * 0.88F, -t * 0.0008D, 0x6673D8FF);
-        drawOrbitRing(g, cx, cy, radius * 0.56F, t * 0.0011D, 0x559A58E8);
-        int alpha = (int) (18 + pulse * 28 + Math.max(0, fnfPhase - 1) * 12);
-        g.fillGradient((int) (cx - radius * 0.38F), (int) (cy - radius),
-                (int) (cx + radius * 0.38F), (int) (cy + radius),
+        float radius = this.height * (0.115F + pulse * 0.012F + Math.max(0, fnfPhase - 1) * 0.02F);
+        int outline = 0xFF000000;
+        int fill = fnfPhase >= 3 ? 0xFFFFE3EC : 0xFFFFFFFF;
+        g.flush();
+        BufferBuilder bb = begin();
+        Matrix4f matrix = g.pose().last().pose();
+        sparkle(bb, matrix, cx, cy, radius * 1.10F, outline);
+        sparkle(bb, matrix, cx, cy, radius, fill);
+        end(bb);
+        int alpha = (int) (22 + pulse * 30 + Math.max(0, fnfPhase - 1) * 12);
+        g.fillGradient((int) (cx - radius * 0.5F), (int) (cy - radius * 1.2F),
+                (int) (cx + radius * 0.5F), (int) (cy + radius * 1.2F),
                 (alpha << 24) | (accent & 0x00FFFFFF), 0x00030716);
-        for (int i = 0; i < 8; i++) {
-            float a = (float) (t * 0.0007D + i * Math.PI / 4.0D);
-            float orbit = radius * (0.78F + (i % 2) * 0.16F);
+        for (int i = 0; i < 6; i++) {
+            float a = (float) (t * 0.0007D + i * Math.PI / 3.0D);
+            float orbit = radius * (1.55F + (i % 2) * 0.22F);
             float x = cx + (float) Math.cos(a) * orbit;
-            float y = cy + (float) Math.sin(a) * orbit * 0.72F;
-            int size = i % 2 == 0 ? 5 : 3;
+            float y = cy + (float) Math.sin(a) * orbit * 0.62F;
+            int size = i % 2 == 0 ? 4 : 2;
             g.fill((int) x - size, (int) y - size, (int) x + size, (int) y + size,
                     (0xAA000000) | (accent & 0x00FFFFFF));
+        }
+    }
+
+    /** Four pointed sparkle (long vertical points, short horizontal ones), the head of the star Colossus. */
+    private static void sparkle(BufferBuilder bb, Matrix4f m, float cx, float cy, float r, int argb) {
+        float[][] p = {
+                {0.0F, -1.0F}, {0.16F, -0.2F}, {0.58F, 0.0F}, {0.16F, 0.2F},
+                {0.0F, 1.0F}, {-0.16F, 0.2F}, {-0.58F, 0.0F}, {-0.16F, -0.2F}};
+        for (int i = 0; i < p.length; i++) {
+            float[] a = p[i];
+            float[] b = p[(i + 1) % p.length];
+            tri(bb, m, cx, cy, cx + a[0] * r, cy + a[1] * r, cx + b[0] * r, cy + b[1] * r, argb);
         }
     }
 

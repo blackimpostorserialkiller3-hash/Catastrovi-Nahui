@@ -62,6 +62,10 @@ final class SilenceEnding {
     };
     private static final String KEY = "rollback";
     private static final String SPEAKER = "Охотник";
+    /** Ticks in which the day clock runs back to zero; the client rewind overlay uses the same number. */
+    static final int REWIND_TICKS = 1100;
+    private static final int REWIND_TOTAL = 1340;
+    private static final int INTRO = 8;
 
     private static int phase = -1;
     private static long t;
@@ -76,6 +80,9 @@ final class SilenceEnding {
     private static long dayStart;
     private static int line;
     private static BlockPos center = BlockPos.ZERO;
+    /** The overworld: the world is erased and rolled back there, while the fight itself happened in the Rift dimension. */
+    private static ServerLevel world;
+    private static final BuildQueue SCENERY = new BuildQueue();
 
     private SilenceEnding() {
     }
@@ -95,12 +102,19 @@ final class SilenceEnding {
 
     // ------------------------------------------------------------------ start
 
-    static void begin(ServerLevel level) {
+    static void begin(ServerLevel riftLevel) {
         BattleManager.State rt = rt();
         if (rt == null) {
             return;
         }
-        center = rt.ground;
+        ServerLevel level = rt.returnLevel;
+        world = level;
+        int cx = rt.returnGround.getX();
+        int cz = rt.returnGround.getZ();
+        level.getChunk(cx >> 4, cz >> 4);
+        int surface = level.getHeight(Heightmap.Types.WORLD_SURFACE, cx, cz);
+        center = new BlockPos(cx, Math.max(level.getMinBuildHeight() + 16, surface), cz);
+        SCENERY.clear();
         t = 0L;
         eraseIdx = 0;
         line = 0;
@@ -114,36 +128,49 @@ final class SilenceEnding {
         d.setDirty();
         ChunkJournal.deleteDir(ChunkJournal.erased(level));
         Set<ChunkPos> set = new HashSet<>();
-        int r = Config.ERASE_RADIUS.get();
-        addAround(set, center, r);
-        addAround(set, rt.arena.start, 40);
-        addAround(set, rt.arena.finish, 56);
-        addAround(set, rt.arena.quiet, 40);
+        addAround(set, center, Config.ERASE_RADIUS.get());
         eraseList = new ArrayList<>(set);
         eraseList.sort(Comparator.comparingDouble(p -> {
             double dx = p.getMiddleBlockX() - center.getX();
             double dz = p.getMiddleBlockZ() - center.getZ();
             return dx * dx + dz * dz;
         }));
+        rt.bar.setVisible(false);
         BattleManager.music("", 3);
         BattleManager.fx("flash", 40, 1.0F);
         BattleManager.fx("shake", 100, 3.0F);
         BattleManager.say("Колосс", "Тишина.", 80);
-        RiftColossusEntity c = null;
-        Entity e = rt.colossus == null ? null : level.getEntity(rt.colossus);
+        BattleManager.cine("tv", 90, 0xFFE7F5FF, 0.0F);
+        Entity e = rt.colossus == null ? null : rt.level.getEntity(rt.colossus);
         if (e instanceof RiftColossusEntity rc) {
-            c = rc;
-            c.roar();
-            c.setInvulnerable(true);
-            c.setPassive(true);
-            c.setAttackScale(0.0F);
+            rc.roar();
+            rc.setInvulnerable(true);
+            rc.setPassive(true);
+            rc.setAttackScale(0.0F);
         }
-        for (ServerPlayer p : BattleManager.members()) {
-            if (p.isAlive()) {
-                ghost(level, p);
+        next(INTRO);
+    }
+
+    /** The cut: the screen switches off in the Rift, the ghosts wake up in the erased overworld. */
+    private static void tickIntro(ServerLevel level, BattleManager.State rt) {
+        if (phaseT == 84) {
+            BattleManager.fx("black", 1, 1.0F);
+        }
+        if (phaseT == 100) {
+            Entity e = rt.colossus == null ? null : rt.level.getEntity(rt.colossus);
+            if (e != null) {
+                rt.level.sendParticles(ParticleTypes.REVERSE_PORTAL, e.getX(), e.getY() + 6.0D, e.getZ(), 80, 2.0D, 4.0D, 2.0D, 0.3D);
+                e.discard();
             }
+            for (ServerPlayer p : new ArrayList<>(BattleManager.members())) {
+                if (p.isAlive()) {
+                    ghost(level, p);
+                }
+            }
+            BattleManager.cine("tv", 100, 0xFFE7F5FF, 1.0F);
+            BattleManager.fx("clear", 1, 1.0F);
+            next(0);
         }
-        next(0);
     }
 
     private static void addAround(Set<ChunkPos> set, BlockPos c, int radius) {
@@ -195,7 +222,7 @@ final class SilenceEnding {
         if (phase < 0 || phase >= 90 || BattleManager.state() == null) {
             return;
         }
-        ghost(BattleManager.state().level, p);
+        ghost(BattleManager.state().returnLevel, p);
     }
 
     private static void unghost(ServerLevel level, ServerPlayer p, boolean returnItems) {
@@ -218,15 +245,17 @@ final class SilenceEnding {
 
     // ------------------------------------------------------------------ tick
 
-    static void tick(ServerLevel level) {
+    static void tick(ServerLevel tickLevel) {
         BattleManager.State rt = rt();
         if (rt == null || phase < 0) {
             return;
         }
+        ServerLevel level = world != null ? world : rt.returnLevel;
         t++;
         phaseT++;
+        SCENERY.tick(level, 350);
         for (ServerPlayer p : BattleManager.members()) {
-            if (p.isAlive() && p.getAbilities().mayfly && p.getY() < center.getY() - 60.0D) {
+            if (p.isAlive() && p.level() == level && p.getAbilities().mayfly && p.getY() < center.getY() - 60.0D) {
                 p.teleportTo(level, p.getX(), center.getY() + 14.0D, p.getZ(), p.getYRot(), p.getXRot());
                 p.setDeltaMovement(Vec3.ZERO);
                 p.hurtMarked = true;
@@ -241,6 +270,7 @@ final class SilenceEnding {
             case 5 -> tickRollback(level);
             case 6 -> tickNo(level);
             case 7 -> tickTheEnd(level);
+            case INTRO -> tickIntro(level, rt);
             default -> {
             }
         }
@@ -276,10 +306,6 @@ final class SilenceEnding {
 
     private static void tickScenery(ServerLevel level, BattleManager.State rt) {
         if (phaseT == 1) {
-            RiftColossusEntity c = rt.colossus != null && level.getEntity(rt.colossus) instanceof RiftColossusEntity rc ? rc : null;
-            if (c != null) {
-                c.discard();
-            }
             for (int i = 0; i < 16; i++) {
                 double ang = rt.random.nextDouble() * Math.PI * 2.0D;
                 double dist = 18.0D + rt.random.nextDouble() * 80.0D;
@@ -315,7 +341,7 @@ final class SilenceEnding {
                 int depth = (int) Math.round((1.0D - rr) * radius * 0.9D) + 1;
                 for (int dy = 0; dy < depth; dy++) {
                     BlockState s = dy == 0 ? grass : dy < 3 ? dirt : dy < depth - 2 ? stone : deep;
-                    rt.bg.set(new BlockPos(cx + dx, cy - dy, cz + dz), s);
+                    SCENERY.set(new BlockPos(cx + dx, cy - dy, cz + dz), s);
                 }
             }
         }
@@ -467,21 +493,38 @@ final class SilenceEnding {
             int perTick = Math.max(1, (int) Math.ceil(tasks.size() / 1000.0D));
             ChunkJournal.enqueue(tasks, perTick);
             dayStart = level.getDayTime();
+            BattleManager.cine("rewind", REWIND_TOTAL, 0xFF7FD6FF, (float) dayStart);
             next(5);
         }
     }
 
     private static void tickRollback(ServerLevel level) {
-        double p = Math.min(1.0D, phaseT / 1100.0D);
+        double p = Math.min(1.0D, phaseT / (double) REWIND_TICKS);
         level.setDayTime(Math.max(0L, (long) (dayStart * (1.0D - p))));
         if (phaseT % 160 == 0) {
             BattleManager.fx("flash", 20, 0.5F);
+        }
+        if (phaseT % 40 == 0 && phaseT < REWIND_TICKS) {
+            // a ring of reversed time spreads from the middle, the restored land follows it
+            double radius = 4.0D + p * Math.min(90.0D, Config.ERASE_RADIUS.get().doubleValue());
+            int points = 36;
+            for (int i = 0; i < points; i++) {
+                double ang = i * Math.PI * 2.0D / points;
+                level.sendParticles(ParticleTypes.REVERSE_PORTAL, center.getX() + 0.5D + Math.cos(ang) * radius,
+                        center.getY() + 3.0D, center.getZ() + 0.5D + Math.sin(ang) * radius, 2, 0.2D, 1.5D, 0.2D, 0.15D);
+            }
+        }
+        if (phaseT % 20 == 0) {
+            BattleManager.fx("shake", 24, 0.35F + (float) p * 0.9F);
         }
         Entity h = hunterEntity(level);
         if (h != null && phaseT % 5 == 0) {
             level.sendParticles(ParticleTypes.REVERSE_PORTAL, h.getX(), h.getY() + 1.0D, h.getZ(), 6, 0.4D, 0.9D, 0.4D, 0.1D);
         }
-        if (phaseT >= 1340 && ChunkJournal.remaining() == 0) {
+        if (phaseT == REWIND_TOTAL - 18) {
+            BattleManager.fx("white_hold", 1, 1.0F);
+        }
+        if (phaseT >= REWIND_TOTAL && ChunkJournal.remaining() == 0) {
             finishRollback(level);
         }
     }
@@ -543,6 +586,7 @@ final class SilenceEnding {
         }
         Messages.title(level, Component.literal("ОТКАТ").withStyle(ChatFormatting.AQUA),
                 Component.literal("День 0. Теперь ты знаешь, что будет дальше."));
+        BattleManager.cine("stop", 1, 0, 0.0F);
         BattleManager.fx("clear", 80, 1.0F);
         BattleManager.music("", 3);
         phase = 99;
@@ -609,7 +653,10 @@ final class SilenceEnding {
     // ------------------------------------------------------------------ admin restore
 
     /** Puts the erased chunks back (from the snapshot taken at the moment of the erase) and releases the ghosts. */
-    static int restoreErased(ServerLevel level) {
+    static int restoreErased(ServerLevel anyLevel) {
+        ServerLevel level = anyLevel.getServer().overworld();
+        SCENERY.clear();
+        world = null;
         List<ChunkJournal.Task> tasks = ChunkJournal.restoreTasks(level, level.getSharedSpawnPos(), false);
         ChunkJournal.enqueue(tasks, 3);
         BattleData d = BattleData.get(level);

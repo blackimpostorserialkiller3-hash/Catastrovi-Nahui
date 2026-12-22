@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Geometry and block builders for the sky arenas used by the final battle. */
@@ -131,9 +132,12 @@ public final class Arena {
         int x = start.getX();
         int y = top;
         int z = start.getZ();
-        BlockState plat = Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
+        // the escape course is made of floating violet slabs in a navy void, with chains hanging from them
+        BlockState plat = Blocks.PURPLE_CONCRETE.defaultBlockState();
         BlockState edge = Blocks.CRYING_OBSIDIAN.defaultBlockState();
         BlockState lamp = Blocks.SOUL_LANTERN.defaultBlockState();
+        BlockState hangingLamp = Blocks.SOUL_LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
+        BlockState chain = Blocks.CHAIN.defaultBlockState();
         disc(q, x, y, z, 4, edge);
         disc(q, x, y, z, 3, plat);
         platforms.add(new BlockPos(x, y, z));
@@ -157,8 +161,21 @@ public final class Arena {
             }
             q.set(new BlockPos(x, y - 1, z), Blocks.CRYING_OBSIDIAN.defaultBlockState());
             q.set(new BlockPos(x, y + 1, z), lamp);
-            if (index % 3 == 0) {
-                q.set(new BlockPos(x, y - 2, z), Blocks.CHAIN.defaultBlockState());
+            if (index % 2 == 0) {
+                int len = 3 + r.nextInt(5);
+                for (int k = 2; k < 2 + len; k++) {
+                    q.set(new BlockPos(x, y - k, z), chain);
+                }
+                if (index % 4 == 0) {
+                    q.set(new BlockPos(x, y - 2 - len, z), hangingLamp);
+                }
+            }
+            if (size >= 2) {
+                // a second, shorter chain on the rim of the bigger slabs
+                int len = 2 + r.nextInt(3);
+                for (int k = 2; k < 2 + len; k++) {
+                    q.set(new BlockPos(x + size, y - k, z + size), chain);
+                }
             }
             platforms.add(new BlockPos(x, y, z));
         }

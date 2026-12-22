@@ -158,30 +158,68 @@ public final class FxOverlay {
         int alpha = (int) (210.0F * Math.min(fadeIn, fadeOut));
         int bars = Math.max(12, (int) (h * 0.085F * Math.min(1.0F, fadeIn * 2.0F)));
         float progress = Mth.clamp(elapsed / Math.max(1.0F, cinematicTotal), 0.0F, 1.0F);
-        drawStageMotif(g, w, h, elapsed, progress, (int) (125.0F * Math.min(fadeIn, fadeOut)));
+        String kicker = "";
+        String title = cinematicTitle;
+        int bar = title.indexOf('|');
+        if (bar >= 0) {
+            kicker = title.substring(0, bar);
+            title = title.substring(bar + 1);
+        }
+        drawStageMotif(g, w, h, elapsed, progress, (int) (125.0F * Math.min(fadeIn, fadeOut)), title);
         int black = (alpha << 24) | 0x05030B;
         int accent = ((alpha * 3 / 4) << 24) | (cinematicAccent & 0x00FFFFFF);
         g.fill(0, 0, w, bars, black);
         g.fill(0, h - bars, w, h, black);
         g.fill(0, Math.max(0, bars - 2), w, bars, accent);
         g.fill(0, h - bars, w, h - bars + 2, accent);
-        if (alpha > 0 && !cinematicTitle.isEmpty()) {
-            g.drawCenteredString(mc.font, cinematicTitle, w / 2, h / 2 - 12, (alpha << 24) | 0xFFFFFF);
+        if (alpha > 0 && !title.isEmpty()) {
+            // the title slides in from a wide letter-spacing and settles
+            float settle = 1.0F - (float) Math.pow(1.0F - Mth.clamp(elapsed / 26.0F, 0.0F, 1.0F), 3.0);
+            String spaced = spaceOut(title, Math.round((1.0F - settle) * 3.0F) + 1);
+            int a255 = Mth.clamp(alpha + 45, 0, 255);
+            if (!kicker.isEmpty()) {
+                g.drawCenteredString(mc.font, spaceOut(kicker, 2), w / 2, h / 2 - 38,
+                        (a255 << 24) | (cinematicAccent & 0x00FFFFFF));
+            }
+            float scale = 3.0F;
+            g.pose().pushPose();
+            g.pose().translate(w / 2.0F, h / 2.0F - 24.0F, 0.0F);
+            g.pose().scale(scale, scale, 1.0F);
+            g.drawCenteredString(mc.font, spaced, 0, 0, (a255 << 24) | 0xFFFFFF);
+            g.pose().popPose();
+            int ruleHalf = (int) (Math.min(w * 0.30F, 60.0F + mc.font.width(spaced) * scale * 0.5F) * settle);
+            g.fill(w / 2 - ruleHalf, h / 2 + 3, w / 2 + ruleHalf, h / 2 + 4, accent);
             if (!cinematicSubtitle.isEmpty()) {
-                g.drawCenteredString(mc.font, cinematicSubtitle, w / 2, h / 2 + 2, (alpha << 24) | (cinematicAccent & 0x00FFFFFF));
+                g.drawCenteredString(mc.font, cinematicSubtitle, w / 2, h / 2 + 10,
+                        (Mth.clamp((int) (alpha * settle), 0, 255) << 24) | (cinematicAccent & 0x00FFFFFF));
             }
         }
     }
 
+    private static String spaceOut(String text, int gap) {
+        if (gap <= 0 || text.length() > 28) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder();
+        String pad = " ".repeat(Math.max(0, gap - 1));
+        for (int i = 0; i < text.length(); i++) {
+            out.append(text.charAt(i));
+            if (i < text.length() - 1 && text.charAt(i) != ' ') {
+                out.append(pad);
+            }
+        }
+        return out.toString();
+    }
+
     /** Per-stage motion graphic shown beneath the letterbox title card. */
-    private static void drawStageMotif(GuiGraphics g, int w, int h, float elapsed, float progress, int alpha) {
-        if (alpha <= 0 || cinematicTitle.isEmpty()) return;
-        String title = cinematicTitle.toLowerCase(Locale.ROOT);
+    private static void drawStageMotif(GuiGraphics g, int w, int h, float elapsed, float progress, int alpha, String shownTitle) {
+        if (alpha <= 0 || shownTitle.isEmpty()) return;
+        String title = shownTitle.toLowerCase(Locale.ROOT);
         int glow = (Mth.clamp(alpha, 0, 150) << 24) | (cinematicAccent & 0x00FFFFFF);
         int white = (Mth.clamp(alpha + 28, 0, 180) << 24) | 0x00FFFFFF;
         float pulse = 0.5F + 0.5F * Mth.sin(elapsed * 0.12F);
         int cx = w / 2, cy = h / 2;
-        if (title.contains("mirror")) {
+        if (title.contains("mirror") || title.contains("зеркал")) {
             for (int i = 0; i < 13; i++) {
                 float x = i * w / 13.0F + Mth.sin(elapsed * 0.035F + i) * 24.0F;
                 float y = i * h / 13.0F + Mth.cos(elapsed * 0.027F + i * 1.7F) * 20.0F;
@@ -189,36 +227,36 @@ public final class FxOverlay {
                 g.pose().mulPose(Axis.ZP.rotationDegrees(i * 19.0F + elapsed * 0.08F));
                 g.fill(-4, -24, 4, 24, glow); g.fill(-2, -17, 2, 17, white); g.pose().popPose();
             }
-        } else if (title.contains("world")) {
+        } else if (title.contains("world") && !title.contains("end of") || title.contains("парад миров")) {
             drawRing(g,cx,cy,h*(0.17F+pulse*0.035F),elapsed*0.002F,glow);
             drawRing(g,cx,cy,h*0.28F,-elapsed*0.0017F,white);
             for(int i=0;i<6;i++){float a=elapsed*0.012F+i*Mth.TWO_PI/6.0F;int x=(int)(cx+Mth.cos(a)*h*0.29F);int y=(int)(cy+Mth.sin(a)*h*0.17F);g.fill(x-16,y-24,x+16,y+24,glow);g.fill(x-11,y-20,x+11,y+20,0x66030A16);}
-        } else if (title.contains("look back") || title.contains("escape")) {
+        } else if (title.contains("look back") || title.contains("escape") || title.contains("оглядывайся")) {
             for(int i=0;i<22;i++){float width=w*(0.18F+(i%5)*0.07F);int y=(int)((i*37%Math.max(1,h))+Mth.sin(elapsed*0.08F+i)*12.0F);int x=(int)(progress<0.5F?w-width:(w-width)*0.35F);g.fill(x,y,x+(int)width,y+(i%4==0?3:1),glow);}
-        } else if (title.contains("face")) {
+        } else if (title.contains("face") || title.contains("лицо")) {
             int fw=(int)(h*(0.30F+pulse*0.025F)),fh=(int)(h*0.38F),x=cx-fw/2,y=cy-fh/2;
             g.fill(x,y,x+fw,y+fh,white);
             g.fill(x+fw/5,y+fh/3,x+fw*2/5,y+fh/3+8,(alpha<<24)|0x00080A18);
             g.fill(x+fw*3/5,y+fh/3,x+fw*4/5,y+fh/3+9,(alpha<<24)|0x00FF243F);
             g.fill(x+fw/3,y+fh*2/3,x+fw*2/3,y+fh*2/3+10+(int)(pulse*18),(alpha<<24)|0x00100611);
             for(int i=0;i<7;i++){int yy=y+i*fh/7;g.fill(0,yy,w,yy+1,glow);}
-        } else if (title.contains("dead")) {
+        } else if (title.contains("dead") || title.contains("мёртв") || title.contains("мертв")) {
             for(int i=0;i<9;i++){int x=(int)(i*w/9.0F+Mth.sin(elapsed*0.02F+i)*18.0F);int y=(int)(h*(0.30F+(i%3)*0.11F+Mth.sin(elapsed*0.018F+i*1.8F)*0.04F));g.fill(x-6,y-18,x+6,y-6,white);g.fill(x-10,y-5,x+10,y+25,glow);}
-        } else if (title.contains("quiet")) {
+        } else if (title.contains("quiet") || title.contains("комнат")) {
             int r=(int)(h*(0.12F+pulse*0.02F));drawRing(g,cx,cy,r,elapsed*0.0015F,white);
             g.fillGradient(cx-r,cy-r,cx+r,cy+r,(alpha/2<<24)|0x00FFD5A0,0x00000000);
-        } else if (title.contains("end of the world")) {
+        } else if (title.contains("end of the world") || title.contains("конец света")) {
             for(int i=0;i<17;i++){float x=i*w/17.0F,y=i*h/17.0F;g.pose().pushPose();g.pose().translate(x,y,0.0F);g.pose().mulPose(Axis.ZP.rotationDegrees(34.0F));int len=36+(i%4)*18;g.fill(-2,-len,2,len,glow);g.pose().popPose();}
-        } else if (title.contains("heart")) {
+        } else if (title.contains("heart") || title.contains("сердце")) {
             drawRing(g,cx,cy,h*(0.14F+pulse*0.03F),elapsed*0.004F,white);
             for(int i=0;i<4;i++){float a=i*Mth.HALF_PI+elapsed*0.0015F;int x=(int)(cx+Mth.cos(a)*w*0.48F),y=(int)(cy+Mth.sin(a)*h*0.35F);g.fill(Math.min(cx,x),Math.min(cy,y),Math.max(cx,x)+2,Math.max(cy,y)+2,glow);}g.fill(cx-9,cy-9,cx+9,cy+9,white);
-        } else if (title.contains("oblivion") || title.contains("silence")) {
+        } else if (title.contains("oblivion") || title.contains("silence") || title.contains("забвение") || title.contains("тишина")) {
             for(int i=0;i<22;i++){int x=i*w/22,y=(int)(h*0.15F+Mth.sin(elapsed*0.03F+i*1.2F)*h*0.28F);g.fill(x,y,x+2+i%3,y+h/2,glow);}int flash=(int)(pulse*alpha*0.65F);g.fill(0,cy-2,w,cy+2,(flash<<24)|0x00FFFFFF);
-        } else if (title.contains("last song")) {
+        } else if (title.contains("last song") || title.contains("песня")) {
             for(int i=0;i<4;i++){int x=cx-100+i*66,y=(int)(cy+Mth.sin(elapsed*0.018F+i)*28.0F);g.fill(x-12,y-30,x+12,y+30,glow);g.fill(x-4,y-38,x+4,y+38,white);}drawRing(g,cx,cy,h*0.25F,elapsed*0.002F,glow);
-        } else if (title.contains("fall")) {
+        } else if (title.contains("fall") || title.contains("распад")) {
             for(int i=0;i<28;i++){int x=i*43%Math.max(1,w),y=(int)((i*59+elapsed*(0.12F+(i%4)*0.04F))%Math.max(1,h));g.fill(x,y,x+3+i%4,y+2+i%3,glow);}
-        } else if (title.contains("rift remembers") || title.contains("promise")) {
+        } else if (title.contains("rift remembers") || title.contains("promise") || title.contains("помнит") || title.contains("обещание")) {
             drawRing(g,cx,cy,h*(0.19F+pulse*0.02F),-elapsed*0.001F,white);
             for(int i=0;i<12;i++){int x=i*w/12,y=(int)(h*((progress+i*0.083F)%1.0F));g.fill(x,y,x+1,y+22,glow);}
         } else drawRing(g,cx,cy,h*(0.16F+pulse*0.03F),elapsed*0.001F,glow);

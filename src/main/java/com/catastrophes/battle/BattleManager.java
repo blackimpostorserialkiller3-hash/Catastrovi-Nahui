@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -60,6 +61,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
+import org.joml.Vector3f;
 
 /** Server side state machine of the multi-stage final battle. */
 public final class BattleManager {
@@ -283,6 +285,13 @@ public final class BattleManager {
                 out.add(p);
             }
         }
+        if (rt.stage == Stage.SILENCE && rt.returnLevel != rt.level) {
+            for (ServerPlayer p : rt.returnLevel.players()) {
+                if (rt.members.contains(p.getUUID()) && !out.contains(p)) {
+                    out.add(p);
+                }
+            }
+        }
         return out;
     }
 
@@ -303,6 +312,10 @@ public final class BattleManager {
     }
 
     private static void syncMembers() {
+        if (rt.stage == Stage.SILENCE) {
+            // the players are in the overworld now, nobody joins or leaves the cast any more
+            return;
+        }
         double max = 320.0D * 320.0D;
         for (ServerPlayer p : rt.level.players()) {
             double dx = p.getX() - rt.arena.main.getX();
@@ -315,7 +328,7 @@ public final class BattleManager {
                 rt.bar.removePlayer(p);
             }
         }
-        rt.members.removeIf(id -> rt.level.getPlayerByUUID(id) == null);
+        rt.members.removeIf(id -> rt.level.getPlayerByUUID(id) == null && rt.returnLevel.getPlayerByUUID(id) == null);
     }
 
     static void say(String speaker, String text, int ticks) {
@@ -370,64 +383,71 @@ public final class BattleManager {
         rt.bar.setColor(color);
     }
 
+    /** Total length of the cut between two stages; the stage itself switches in the middle, behind the cover. */
+    private static final int TRANSITION_TICKS = 100;
+
+    private record Card(String kicker, String title, String subtitle, int accent) {
+    }
+
+    private static Card cardFor(Stage s) {
+        return switch (s) {
+            case COLOSSUS -> new Card(s.label, "КОЛОСС", "НЕЧТО ОГРОМНОЕ ПРОБИВАЕТСЯ СКВОЗЬ РАЗЛОМ", 0xFFB070FF);
+            case DOUBLE -> new Card(s.label, "ЗЕРКАЛО", "ТВОЯ ТЕНЬ УЧИТСЯ ТЕБЯ НЕНАВИДЕТЬ", 0xFF79C8FF);
+            case WORLDS -> new Card(s.label, "ПАРАД МИРОВ", "КАЖДЫЙ МИР СМОТРИТ НА ТЕБЯ", 0xFF68FFD0);
+            case ESCAPE -> new Card(s.label, "НЕ ОГЛЯДЫВАЙСЯ", "БЕГИ. РАЗЛОМ ПРЯМО ЗА СПИНОЙ", 0xFFB58CFF);
+            case FACE -> new Card(s.label, "ЛИЦО", "ЧТО-ТО СМОТРИТ В ОТВЕТ", 0xFFFF6666);
+            case DEAD -> new Card(s.label, "ПАРАД МЁРТВЫХ", "ПОБЕЖДЁННЫЕ НЕ ЗАБЫЛИ", 0xFF83A9FF);
+            case QUIET -> new Card(s.label, "ТИХАЯ КОМНАТА", "СДЕЛАЙ ПОСЛЕДНИЙ ВДОХ", 0xFFFFD7A0);
+            case END_OF_WORLD -> new Card(s.label, "КОНЕЦ СВЕТА", "СТОЯТЬ БОЛЬШЕ НЕГДЕ", 0xFFFF6B4F);
+            case HEART -> new Card(s.label, "СЕРДЦЕ РАЗЛОМА", "РАЗБЕЙТЕ ЧЕТЫРЕ ЯКОРЯ ВМЕСТЕ", 0xFFCF74FF);
+            case OBLIVION -> new Card(s.label, "ЗАБВЕНИЕ", "СТИРАТЬ БОЛЬШЕ НЕЧЕГО", 0xFFE7F5FF);
+            case FNF -> new Card(s.label, "ПОСЛЕДНЯЯ ПЕСНЯ", "ОДНА ПЕСНЯ. ОДИН ШАНС", 0xFF6DEBFF);
+            case DECAY -> new Card(s.label, "РАСПАД", "ОН ТАЕТ, НО ТЯНЕТ ТЕБЯ ЗА СОБОЙ", 0xFFB6FF9A);
+            case SECRET -> new Card(s.label, rt != null && rt.secretVariant >= 2 ? "ОБЕЩАНИЕ ОХОТНИКА" : "РАЗЛОМ ПОМНИТ",
+                    "ИДЕАЛЬНОЕ ВЫСТУПЛЕНИЕ ИЗМЕНИЛО КОНЦОВКУ", 0xFFBCEBFF);
+            default -> new Card("", "", "", 0xFFB67CFF);
+        };
+    }
+
+    /** Letterboxed title card of a stage: "kicker|TITLE", Russian only. */
+    private static void stageCard(Stage s) {
+        Card c = cardFor(s);
+        if (c.title().isEmpty()) {
+            return;
+        }
+        cinematic(c.kicker() + "|" + c.title(), c.subtitle(), 120, c.accent());
+    }
+
+    private static String transitionKind(Stage next) {
+        return switch (next) {
+            case DOUBLE, FNF -> "glitch";
+            case WORLDS, QUIET, SECRET -> "iris";
+            case ESCAPE -> "rift";
+            case FACE, HEART -> "pulse";
+            case DEAD, DECAY -> "drop";
+            case END_OF_WORLD -> "shatter";
+            case OBLIVION, SILENCE -> "tv";
+            default -> "iris";
+        };
+    }
+
     private static void goTo(Stage next) {
         if (rt.pending != null) {
             return;
         }
         rt.pending = next;
-        rt.pendingAt = rt.stageTick + 45;
-        String title = switch (next) {
-            case DOUBLE -> "THE MIRROR";
-            case WORLDS -> "PARADE OF WORLDS";
-            case ESCAPE -> "DON'T LOOK BACK";
-            case FACE -> "FACE TO FACE";
-            case DEAD -> "PARADE OF THE DEAD";
-            case QUIET -> "THE QUIET ROOM";
-            case END_OF_WORLD -> "THE END OF THE WORLD";
-            case HEART -> "HEART OF THE RIFT";
-            case OBLIVION -> "OBLIVION";
-            case FNF -> "THE LAST SONG";
-            case DECAY -> "THE FALL";
-            case SILENCE -> "THE SILENCE";
-            case SECRET -> "THE RIFT REMEMBERS";
-            default -> "";
-        };
-        int accent = switch (next) {
-            case DOUBLE -> 0xFF79C8FF;
-            case WORLDS -> 0xFF68FFD0;
-            case ESCAPE -> 0xFFFFD36E;
-            case FACE -> 0xFFFF6666;
-            case DEAD -> 0xFF83A9FF;
-            case QUIET -> 0xFFFFD7A0;
-            case END_OF_WORLD -> 0xFFFF6B4F;
-            case HEART -> 0xFFCF74FF;
-            case OBLIVION, SILENCE -> 0xFFE7F5FF;
-            case FNF -> 0xFF6DEBFF;
-            case DECAY -> 0xFFB6FF9A;
-            case SECRET -> 0xFFBCEBFF;
-            default -> 0xFFB67CFF;
-        };
-        String subtitle = switch (next) {
-            case DOUBLE -> "YOUR SHADOW IS LEARNING TO HATE YOU";
-            case WORLDS -> "EVERY WORLD IS WATCHING";
-            case ESCAPE -> "RUN. THE RIFT IS RIGHT BEHIND YOU";
-            case FACE -> "SOMETHING IS LOOKING BACK";
-            case DEAD -> "THE DEFEATED HAVE NOT FORGOTTEN";
-            case QUIET -> "TAKE ONE LAST BREATH";
-            case END_OF_WORLD -> "THERE IS NOWHERE LEFT TO STAND";
-            case HEART -> "BREAK THE FOUR ANCHORS TOGETHER";
-            case OBLIVION -> "THERE IS NOTHING LEFT TO ERASE";
-            case FNF -> "ONE LAST SONG. ONE LAST CHANCE";
-            case DECAY -> "THE COLOSSUS IS COMING APART";
-            case SILENCE -> "THE WORLD HAS STOPPED ANSWERING";
-            case SECRET -> "THE RIFT REMEMBERS YOUR CHOICE";
-            default -> "REALITY IS SHIFTING";
-        };
-        if (!title.isEmpty()) cinematic(title, subtitle, 112, accent);
+        rt.pendingAt = rt.stageTick + TRANSITION_TICKS / 2;
+        Card card = cardFor(next);
+        int accent = card.accent();
+        cine(transitionKind(next), TRANSITION_TICKS, accent, next == Stage.DEAD ? 1.0F : 0.0F);
+        RiftColossusEntity boss = colossus();
+        if (boss != null && boss.isAlive() && next != Stage.DECAY && next != Stage.SILENCE) {
+            boss.playAnimation(RiftColossusEntity.ANIM_ROAR, 40);
+        }
         int shakeTicks = switch (next) {
-            case ESCAPE, END_OF_WORLD, OBLIVION -> 54;
-            case FACE, HEART, DEAD -> 42;
-            default -> 25;
+            case ESCAPE, END_OF_WORLD, OBLIVION -> 60;
+            case FACE, HEART, DEAD -> 46;
+            default -> 30;
         };
         float shakeStrength = switch (next) {
             case ESCAPE, END_OF_WORLD -> 3.0F;
@@ -435,10 +455,13 @@ public final class BattleManager {
             default -> 1.0F;
         };
         fx("shake", shakeTicks, shakeStrength);
-        fx("black", 35, 1.0F);
         if (next == Stage.HEART || next == Stage.OBLIVION) {
             music(next.track, 1);
         }
+    }
+
+    static void cine(String kind, int ticks, int accent, float arg) {
+        forMembers(p -> ModNetwork.send(p, new Packets.Cine(kind, ticks, accent, arg)));
     }
 
     private static void cinematic(String title, String subtitle, int ticks, int accent) {
@@ -461,6 +484,10 @@ public final class BattleManager {
             return;
         }
         if (rt.level != level) {
+            // the bad ending plays out in the overworld, so it is driven by the overworld tick
+            if (rt.stage == Stage.SILENCE && level == rt.returnLevel) {
+                SilenceEnding.tick(level);
+            }
             return;
         }
         rt.stageTick++;
@@ -526,7 +553,6 @@ public final class BattleManager {
             case FNF -> tickFnf(c);
             case SECRET -> tickSecret(c);
             case DECAY -> tickDecay(c);
-            case SILENCE -> SilenceEnding.tick(level);
             default -> {
             }
         }
@@ -588,19 +614,19 @@ public final class BattleManager {
         if (combatActive && tier > rt.rageTier) {
             rt.rageTier = tier;
             String title = switch (tier) {
-                case 1 -> "ADAPTATION ONLINE";
-                case 2 -> "THE HUNT INTENSIFIES";
-                case 3 -> "RIFT OVERDRIVE";
-                default -> "MAXIMUM RAGE";
+                case 1 -> "АДАПТАЦИЯ";
+                case 2 -> "ОХОТА УСКОРЯЕТСЯ";
+                case 3 -> "ПЕРЕГРУЗКА РАЗЛОМА";
+                default -> "ПРЕДЕЛ ЯРОСТИ";
             };
             String subtitle = switch (tier) {
-                case 1 -> "THE COLOSSUS IS STUDYING YOUR MOVES";
-                case 2 -> "EVERY SECOND MAKES IT STRONGER";
-                case 3 -> "THE RIFT IS ANSWERING ITS CALL";
-                default -> "IT HAS REACHED ITS LIMIT";
+                case 1 -> "КОЛОСС ИЗУЧАЕТ ТВОИ ДВИЖЕНИЯ";
+                case 2 -> "С КАЖДОЙ СЕКУНДОЙ ОН СИЛЬНЕЕ";
+                case 3 -> "РАЗЛОМ ОТВЕЧАЕТ НА ЕГО ЗОВ";
+                default -> "ОН ДОСТИГ СВОЕГО ПРЕДЕЛА";
             };
             int accent = tier >= 3 ? 0xFFFF5E78 : 0xFFB070FF;
-            cinematic(title, subtitle, 74, accent);
+            cinematic("НАКАЛ|" + title, subtitle, 74, accent);
             c.playAnimation(tier >= 3 ? RiftColossusEntity.ANIM_RIFT_NOVA : RiftColossusEntity.ANIM_ROAR,
                     tier >= 3 ? 58 : 34);
             fx("shake", 22 + tier * 5, 0.65F + tier * 0.32F);
@@ -763,11 +789,7 @@ public final class BattleManager {
     }
 
     private static void titleCard(Stage s) {
-        if (s.title.isEmpty()) {
-            return;
-        }
-        Messages.title(rt.level, Component.literal(s.label).withStyle(ChatFormatting.LIGHT_PURPLE),
-                Component.literal(s.title).withStyle(ChatFormatting.WHITE));
+        stageCard(s);
     }
 
     private static void arrive(Stage s, String track, int musicMode) {
@@ -797,7 +819,6 @@ public final class BattleManager {
                     c.playAnimation(RiftColossusEntity.ANIM_INTRO, 100);
                     rt.floorHp = Stage.COLOSSUS.hpFloor * c.getMaxHealth();
                 }
-                cinematic("THE RIFT IS BREAKING", "SOMETHING MASSIVE IS PUSHING THROUGH", 130, 0xFFB070FF);
                 arrive(s, s.track, 0);
                 say("Колосс", "Ты правда думаешь, что ЭТО — мой настоящий облик?", 100);
             }
@@ -981,8 +1002,8 @@ public final class BattleManager {
                 });
                 clearHostiles();
                 fx("clear", 10, 1.0F);
-                Messages.title(rt.level, Component.literal("Я НЕ СДАМСЯ ТАК ПРОСТО!").withStyle(ChatFormatting.RED, ChatFormatting.BOLD),
-                        Component.literal(""));
+                stageCard(Stage.FNF);
+                say("Колосс", "Я НЕ СДАМСЯ ТАК ПРОСТО!", 90);
             }
             case SECRET -> {
                 barLook(rt.secretVariant >= 2 ? "Обещание Охотника" : "Тихий разлом", BossEvent.BossBarColor.WHITE);
@@ -997,8 +1018,6 @@ public final class BattleManager {
                     c.setHoverCenter(new Vec3(fin.x, a.top + 12.0D, fin.z), 0.0D);
                     c.playAnimation(RiftColossusEntity.ANIM_COLLAPSE, 180);
                 }
-                cinematic(rt.secretVariant >= 2 ? "THE HUNTER'S PROMISE" : "THE RIFT REMEMBERS",
-                        "A PERFECT PERFORMANCE CHANGED THE END", 140, 0xFFE7F5FF);
                 arrive(s, "", -1);
                 say(rt.secretVariant >= 2 ? "Охотник" : "Колосс",
                         rt.secretVariant >= 2 ? "На этот раз петля закончится. Я обещаю." : "Ты мог уничтожить меня... но выбрал услышать.",
@@ -1021,8 +1040,6 @@ public final class BattleManager {
                 rt.shrink = 0;
                 music("", 3);
                 arrive(s, "", -1);
-                Messages.title(rt.level, Component.literal("РАСПАД").withStyle(ChatFormatting.GREEN),
-                        Component.literal("Он тает... но тянет тебя за собой"));
                 say("Колосс", "Если я исчезну... ты исчезнешь вместе со мной!", 100);
             }
             case SILENCE -> SilenceEnding.begin(rt.level);
@@ -1133,10 +1150,10 @@ public final class BattleManager {
             fx("shake", 55, nextPhase == 3 ? 3.0F : 2.0F);
             fx("flash", 12, 0.55F);
             if (nextPhase == 2) {
-                cinematic("PHASE II — FRACTURED", "THE RIFT IS LEARNING YOUR MOVES", 75, 0xFFB070FF);
+                cinematic("СТАДИЯ 1|ФАЗА II · РАЗЛОМ", "РАЗЛОМ ИЗУЧАЕТ ТВОИ ХОДЫ", 80, 0xFFB070FF);
                 say("Колосс", "Ты заставляешь меня менять правила.", 90);
             } else {
-                cinematic("PHASE III — ASCENDANT", "THE SKY BENDS TO MY WILL", 75, 0xFFFF5E9A);
+                cinematic("СТАДИЯ 1|ФАЗА III · ВОЗНЕСЕНИЕ", "НЕБО СГИБАЕТСЯ ПО МОЕЙ ВОЛЕ", 80, 0xFFFF5E9A);
                 say("Колосс", "ХВАТИТ. Теперь я покажу настоящую катастрофу!", 100);
             }
         }
@@ -1342,6 +1359,32 @@ public final class BattleManager {
         }
     }
 
+    private static final DustParticleOptions CHAIN_DUST = new DustParticleOptions(new Vector3f(0.58F, 0.58F, 0.62F), 1.6F);
+
+    /** The chase look: a white halo around the Colossus and grey chains that sway ahead of him towards the runners. */
+    private static void chaseAura(RiftColossusEntity c) {
+        double cx = c.getX();
+        double cy = c.getY() + 4.0D;
+        double cz = c.getZ();
+        for (int i = 0; i < 8; i++) {
+            double a = rt.random.nextDouble() * Math.PI * 2.0D;
+            double r = 6.0D + rt.random.nextDouble() * 2.0D;
+            rt.level.sendParticles(ParticleTypes.END_ROD, cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9D, cz + (rt.random.nextDouble() - 0.5D) * 3.0D,
+                    1, 0.0D, 0.0D, 0.0D, 0.01D);
+        }
+        double tick = rt.stageTick;
+        for (int k = 0; k < 4; k++) {
+            double len = 16.0D + 6.0D * Math.sin(tick * 0.05D + k);
+            for (int i = 1; i <= 9; i++) {
+                double f = i / 9.0D;
+                double x = cx + 4.0D + f * len;
+                double y = cy - 2.0D - Math.sin(f * Math.PI) * 3.5D + Math.sin(tick * 0.11D + k + f * 4.0D) * 1.4D * f;
+                double z = cz + (k - 1.5D) * 3.0D + Math.sin(tick * 0.07D + k * 2.0D + f * 3.0D) * 2.2D * f;
+                rt.level.sendParticles(CHAIN_DUST, x, y, z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
+            }
+        }
+    }
+
     private static void tickEscape(RiftColossusEntity c) {
         Arena a = rt.arena;
         double span = a.finish.getX() - a.start.getX();
@@ -1373,6 +1416,9 @@ public final class BattleManager {
                     55, 0.5D, 5.0D, 9.0D, 0.025D);
             rt.level.sendParticles(ParticleTypes.ASH, rt.wallX - 2.0D, a.top + 3.0D, a.start.getZ(),
                     35, 2.0D, 5.0D, 9.0D, 0.012D);
+        }
+        if (c != null && rt.stageTick % 4L == 0L) {
+            chaseAura(c);
         }
         if (rt.stageTick % 12L == 0L) {
             ServerPlayer target = alive().stream().findFirst().orElse(null);
