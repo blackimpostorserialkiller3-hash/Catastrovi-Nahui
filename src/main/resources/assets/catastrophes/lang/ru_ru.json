@@ -49,5 +49,8 @@
   "item.catastrophes.rollback_journal": "Журнал отката",
   "item.catastrophes.rollback_journal.tip": "Всё, что Охотник помнил о мире, которого больше нет.",
   "entity.catastrophes.shadow_double": "Теневой двойник",
-  "entity.catastrophes.rift_anchor": "Якорь разлома"
+  "entity.catastrophes.rift_anchor": "Якорь разлома",
+  "key.categories.catastrophes": "Катастрофы",
+  "key.catastrophes.ghost_roll_left": "Наклон призрака влево",
+  "key.catastrophes.ghost_roll_right": "Наклон призрака вправо"
 }

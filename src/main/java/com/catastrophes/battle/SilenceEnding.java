@@ -438,7 +438,7 @@ final class SilenceEnding {
                     (rt.random.nextDouble() - 0.5D) * 0.026D);
             FlyingBlockEntity.spawnSilenceDrift(level, new Vec3(x, y, z),
                     palette[rt.random.nextInt(palette.length)], drift,
-                    rt.random.nextFloat() * Mth.TWO_PI, 0);
+                    rt.random.nextFloat() * (float) (Math.PI * 2.0D), 0);
         }
     }
 
@@ -722,10 +722,11 @@ final class SilenceEnding {
 
     private static void finishRollback(ServerLevel level) {
         BattleManager.State rt = rt();
-        StoryData.get(level).reset();
-        level.setDayTime(0L);
-        level.setWeatherParameters(6000, 0, false, false);
-        BattleData d = BattleData.get(level);
+        ServerLevel homeLevel = rt != null ? rt.returnLevel : level.getServer().overworld();
+        StoryData.get(homeLevel).reset();
+        homeLevel.setDayTime(0L);
+        homeLevel.setWeatherParameters(6000, 0, false, false);
+        BattleData d = BattleData.get(homeLevel);
         d.secondRun = true;
         d.erased = false;
         d.stash = new net.minecraft.nbt.CompoundTag();
@@ -742,9 +743,9 @@ final class SilenceEnding {
             e.discard();
         }
         for (ServerPlayer p : new ArrayList<>(BattleManager.members())) {
-            resetPlayer(level, p);
+            resetPlayer(homeLevel, p);
         }
-        Messages.title(level, Component.literal("ОТКАТ").withStyle(ChatFormatting.AQUA),
+        Messages.title(homeLevel, Component.literal("ОТКАТ").withStyle(ChatFormatting.AQUA),
                 Component.literal("День 0. Теперь ты знаешь, что будет дальше."));
         BattleManager.fx("clear", 80, 1.0F);
         BattleManager.music("", 3);

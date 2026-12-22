@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.resources.ResourceLocation;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
@@ -25,6 +28,8 @@ public final class FxOverlay {
     private static float blackTarget;
     private static float blackStep;
     private static boolean ghost;
+    private static boolean grayscaleEffectLoaded;
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static int shakeTicks;
     private static float shakeStrength;
     private static String speaker = "";
@@ -63,14 +68,32 @@ public final class FxOverlay {
                 blackStep = 1.0F / Math.max(1, ticks);
                 whiteDecay = 1.0F / Math.max(1, ticks);
             }
-            case "ghost_on" -> ghost = true;
-            case "ghost_off" -> ghost = false;
+            case "ghost_on" -> setGhostState(true);
+            case "ghost_off" -> setGhostState(false);
             case "shake" -> {
                 shakeTicks = ticks;
                 shakeStrength = strength;
             }
             default -> {
             }
+        }
+    }
+
+    private static void setGhostState(boolean enabled) {
+        ghost = enabled;
+        GhostFlightController.setEnabled(enabled);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (enabled && !grayscaleEffectLoaded) {
+            try {
+                minecraft.gameRenderer.loadEffect(new ResourceLocation(CatastrophesMod.MODID,
+                        "shaders/post/silence_grayscale.json"));
+                grayscaleEffectLoaded = true;
+            } catch (Exception e) {
+                LOGGER.error("Could not load the Silence ending grayscale post effect.", e);
+            }
+        } else if (!enabled && grayscaleEffectLoaded) {
+            minecraft.gameRenderer.shutdownEffect();
+            grayscaleEffectLoaded = false;
         }
     }
 
@@ -118,6 +141,7 @@ public final class FxOverlay {
         white = 0.0F;
         black = 0.0F;
         blackTarget = 0.0F;
+        setGhostState(false);
         ghost = false;
         shakeTicks = 0;
         dialogueLeft = 0;
@@ -132,7 +156,7 @@ public final class FxOverlay {
         int w = g.guiWidth();
         int h = g.guiHeight();
         if (ghost) {
-            g.fill(0, 0, w, h, 0x4A7C7C88);
+            g.fill(0, 0, w, h, grayscaleEffectLoaded ? 0x207C7C88 : 0x627C7C88);
             g.fillGradient(0, 0, w, h / 3, 0x60000000, 0x00000000);
             g.fillGradient(0, h * 2 / 3, w, h, 0x00000000, 0x60000000);
         }

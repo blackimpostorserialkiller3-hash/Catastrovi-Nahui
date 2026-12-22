@@ -49,5 +49,8 @@
   "item.catastrophes.rollback_journal": "Rollback Journal",
   "item.catastrophes.rollback_journal.tip": "Everything the Hunter remembered about the world that was.",
   "entity.catastrophes.shadow_double": "Shadow Double",
-  "entity.catastrophes.rift_anchor": "Rift Anchor"
+  "entity.catastrophes.rift_anchor": "Rift Anchor",
+  "key.categories.catastrophes": "Catastrophes",
+  "key.catastrophes.ghost_roll_left": "Ghost tilt left",
+  "key.catastrophes.ghost_roll_right": "Ghost tilt right"
 }
