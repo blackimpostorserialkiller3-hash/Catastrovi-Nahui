@@ -48,6 +48,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
@@ -497,44 +498,65 @@ final class SilenceEnding {
         return direction.lengthSqr() < 0.001D || player.getLookAngle().dot(direction.normalize()) > 0.94D;
     }
 
+    /**
+     * Evil Hunter's public project metadata confirms the mod id via its server config name,
+     * but does not publish the internal EntityType registry path. Never guess a path here:
+     * enumerate the real registry and log every entity registered by the mod.
+     */
     private static EntityType<?> findHunterType() {
-        String[] preferred = {
-                "evilhriver:evil_hunter", "evilhriver:hunter",
-                "evilhunter:evil_hunter", "evilhunter:hunter", "evilhriver:evil_hunter_entity"
-        };
-        for (String id : preferred) {
-            ResourceLocation key = ResourceLocation.tryParse(id);
-            if (key != null && ForgeRegistries.ENTITY_TYPES.containsKey(key)) {
-                return ForgeRegistries.ENTITY_TYPES.getValue(key);
-            }
-        }
-        EntityType<?> best = null;
-        int bestScore = Integer.MIN_VALUE;
+        final String namespace = "evilhriver";
+        boolean modLoaded = ModList.get().isLoaded(namespace);
+        LOGGER.info("Silence/Hunter probe: mod '{}' loaded on this logical server: {}", namespace, modLoaded);
+
+        List<String> registered = new ArrayList<>();
+        EntityType<?> match = null;
         for (EntityType<?> type : ForgeRegistries.ENTITY_TYPES.getValues()) {
             ResourceLocation key = ForgeRegistries.ENTITY_TYPES.getKey(type);
             if (key == null) continue;
-            String namespace = key.getNamespace().toLowerCase(Locale.ROOT);
-            String path = key.getPath().toLowerCase(Locale.ROOT);
-            if (!path.contains("hunter") || path.contains("part") || path.contains("severed")) continue;
-            if (!namespace.contains("evil") && !namespace.contains("hunter")) continue;
-            int score = (path.equals("evil_hunter") || path.equals("hunter") ? 10 : 0)
-                    + (path.startsWith("evil_hunter") ? 5 : 0)
-                    + (namespace.equals("evilhriver") ? 8 : 0);
-            if (score > bestScore) {
-                best = type;
-                bestScore = score;
+            if (namespace.equals(key.getNamespace())) {
+                registered.add(key.toString());
+                String path = key.getPath().toLowerCase(Locale.ROOT);
+                if (match == null && (path.contains("hunter") || path.contains("evil"))) {
+                    match = type;
+                }
             }
         }
-        return best;
+        registered.sort(String::compareTo);
+        LOGGER.info("Silence/Hunter probe: entity types registered by '{}': {}",
+                namespace, registered.isEmpty() ? "<none>" : String.join(", ", registered));
+
+        // Also report cross-namespace Hunter-like entity names, but do not pick arbitrary mobs.
+        List<String> namedCandidates = new ArrayList<>();
+        for (EntityType<?> type : ForgeRegistries.ENTITY_TYPES.getValues()) {
+            ResourceLocation key = ForgeRegistries.ENTITY_TYPES.getKey(type);
+            if (key != null && key.getPath().toLowerCase(Locale.ROOT).contains("hunter")) {
+                namedCandidates.add(key.toString());
+            }
+        }
+        namedCandidates.sort(String::compareTo);
+        LOGGER.info("Silence/Hunter probe: globally registered entity paths containing 'hunter': {}",
+                namedCandidates.isEmpty() ? "<none>" : String.join(", ", namedCandidates));
+
+        if (!modLoaded) {
+            LOGGER.error("Evil Hunter mod '{}' is not loaded on the server. Install it on the server and clients.", namespace);
+        } else if (registered.isEmpty()) {
+            LOGGER.error("Evil Hunter mod '{}' is loaded, but registered no entity types in its namespace. "
+                    + "The Hunter may not be exposed as a normal EntityType.", namespace);
+        } else if (match == null) {
+            LOGGER.error("Evil Hunter mod '{}' has entity types, but none has an identifiable Hunter/Evil path. "
+                    + "Use the registry list above to identify the correct integration.", namespace);
+        }
+        return match;
     }
 
     private static void spawnHunter(ServerLevel level) {
         EntityType<?> hunterType = findHunterType();
         if (hunterType == null) {
-            LOGGER.warn("Evil Hunter entity was not found; no fake Visitor will be spawned.");
+            LOGGER.error("Hunter spawn skipped: no verified Evil Hunter EntityType was found. "
+                    + "No fallback entity will be substituted.");
             for (ServerPlayer player : level.players()) {
                 player.displayClientMessage(Component.literal(
-                        "Охотник не найден в реестре. Проверь, что Evil Hunter загружен на сервере."), false);
+                        "Не удалось определить настоящую сущность Hunter. Подробности — в latest.log."), false);
             }
             return;
         }
