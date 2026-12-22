@@ -83,6 +83,7 @@ public class BattleEvents {
     @SubscribeEvent
     public void onServerStopped(ServerStoppedEvent event) {
         BattleManager.onServerStopped();
+        SilenceEnding.onServerStopped();
         ChunkJournal.clearTasks();
     }
 }

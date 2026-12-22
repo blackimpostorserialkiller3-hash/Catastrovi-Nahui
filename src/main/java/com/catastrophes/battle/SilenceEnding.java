@@ -766,10 +766,15 @@ final class SilenceEnding {
             BattleManager.fx("shake", 100, 2.0F);
         }
         if (phaseT == 150 && h != null) {
-            ResourceLocation rl = new ResourceLocation("evilhunter", "severed_part");
+            ResourceLocation rl = new ResourceLocation("evilhriver", "severed_part");
             Entity part = null;
             if (ForgeRegistries.ENTITY_TYPES.containsKey(rl)) {
                 part = ForgeRegistries.ENTITY_TYPES.getValue(rl).create(level);
+            } else {
+                ResourceLocation legacy = new ResourceLocation("evilhunter", "severed_part");
+                if (ForgeRegistries.ENTITY_TYPES.containsKey(legacy)) {
+                    part = ForgeRegistries.ENTITY_TYPES.getValue(legacy).create(level);
+                }
             }
             Vec3 pos = h.position().add(0.0D, 1.2D, 0.0D);
             if (part != null) {
@@ -813,8 +818,22 @@ final class SilenceEnding {
     // ------------------------------------------------------------------ admin restore
 
     /** Puts the erased chunks back (from the snapshot taken at the moment of the erase) and releases the ghosts. */
+    static void onServerStopped() {
+        phase = -1;
+        t = 0L;
+        phaseT = 0L;
+        eraseList = new ArrayList<>();
+        eraseIdx = 0;
+        hunter = null;
+        hand = null;
+        answered = false;
+        choiceSent = false;
+    }
+
     static int restoreErased(ServerLevel level) {
         ServerLevel homeLevel = level.getServer().overworld();
+        ServerLevel riftLevel = level.getServer().getLevel(RiftDimension.KEY);
+        if (riftLevel == null) riftLevel = level;
         List<ChunkJournal.Task> tasks = ChunkJournal.restoreTasks(homeLevel, homeLevel.getSharedSpawnPos(), false);
         ChunkJournal.enqueue(tasks, 3);
         BattleData d = BattleData.get(homeLevel);
@@ -827,11 +846,11 @@ final class SilenceEnding {
             }
         }
         AABB cleanup = new AABB(center).inflate(180.0D, 120.0D, 180.0D);
-        for (Mob mob : level.getEntitiesOfClass(Mob.class, cleanup,
+        for (Mob mob : riftLevel.getEntitiesOfClass(Mob.class, cleanup,
                 e -> e.getPersistentData().getBoolean(DEAD_TAG))) mob.discard();
-        for (FlyingBlockEntity block : level.getEntitiesOfClass(FlyingBlockEntity.class, cleanup,
+        for (FlyingBlockEntity block : riftLevel.getEntitiesOfClass(FlyingBlockEntity.class, cleanup,
                 FlyingBlockEntity::isSilenceDrift)) block.discard();
-        Entity h = hunterEntity(level);
+        Entity h = hunterEntity(riftLevel);
         if (h != null) h.discard();
         phase = -1;
         hunter = null;
